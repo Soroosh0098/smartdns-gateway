@@ -6,7 +6,7 @@ const root=path.resolve('../site');
 const admin='e'.repeat(64), activation='a'.repeat(64);
 let state;
 function reset(){
- state={active:false,revision:1,domains:['example.org'],directHosts:['www.example.org'],devices:['phone'],writes:true,managed:true,audit:[{revision:1,action:'initialize',at:'2026-01-01T00:00:00Z'}],counter:0,probes:new Map()};
+ state={active:false,revision:1,domains:['example.org'],directHosts:['www.example.org'],devices:['phone'],writes:true,managed:true,audit:[{revision:1,action:'initialize',at:'2026-01-01T00:00:00Z'}],counter:0,probes:new Map(),observe:false,probeRequests:0};
 }
 reset();
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
@@ -17,6 +17,10 @@ http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://localhost:32119'),p=url.pathname;
   res.setHeader('Content-Security-Policy',csp);res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+  const probe=/^([a-f0-9]{32})\.probe\.localhost$/.exec(req.headers.host||'');
+  if(probe&&p==='/'){state.probeRequests++;if(state.observe&&state.probes.has(probe[1]))state.probes.set(probe[1],true);res.writeHead(204);res.end();return;}
+  if(p==='/__fixture/observe'){state.observe=true;return json(res,200,{ok:true});}
+  if(p==='/__fixture/probes'){return json(res,200,{requests:state.probeRequests});}
   if(p==='/__fixture/reset'){reset();return json(res,200,{ok:true});}
   if(p==='/__fixture/mark'){const b=await body(req);if(state.probes.has(b.token)) state.probes.set(b.token,true);return json(res,200,{ok:true});}
   if(p==='/__fixture/advance'){state.revision++;state.domains=['updated.example.net'];return json(res,200,{ok:true});}

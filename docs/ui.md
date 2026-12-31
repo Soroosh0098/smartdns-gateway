@@ -73,11 +73,12 @@ behavior separately.
 ```sh
 cd ui
 npx --no-install playwright install chromium
-npm test
+cd ..
+sh scripts/test-ui-browser.sh
 ```
 
 GitHub CI builds and audits the UI, checks its static export, runs browser
 regressions, package verifications, and server tests before retaining the
 release archives.
 
-CI runs the browser tests through an isolated pinned Caddy container serving the actual static export with the headers extracted from the production Caddyfile. The API fixture uses only throwaway credentials and binds to loopback; no production traffic is involved.
+CI runs the browser tests through an isolated pinned Caddy container serving the actual static export with the headers extracted from the production Caddyfile. The API fixture uses only throwaway credentials and binds to loopback; an isolated wildcard HTTPS endpoint observes the actual browser probe. Test-only internal TLS certificates are accepted by the browser runner; no production traffic is involved.

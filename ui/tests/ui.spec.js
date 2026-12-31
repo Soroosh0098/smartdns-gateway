@@ -16,12 +16,10 @@ async function login(page){
 }
 test('real portal hydration, positive probe, activation, and language switch',async({page,request})=>{
  const errors=detectErrors(page);
- await page.route(/https:\/\/[a-f0-9]{32}\.probe\.localhost\//,async route=>{
-  const token=new URL(route.request().url()).hostname.split('.')[0];
-  await request.post('/__fixture/mark',{data:{token}});await route.fulfill({status:200,body:''});
- });
+ await request.post('/__fixture/observe');
  await page.goto('/');
  await expect(page.locator('#server-address')).toHaveText('203.0.113.10');
+ await expect.poll(async()=> (await (await request.get('/__fixture/probes')).json()).requests,{message:'Browser must reach the isolated wildcard HTTPS probe',timeout:8000}).toBeGreaterThan(0);
  await expect(page.locator('#status')).toHaveText('You’re connected',{timeout:15000});
  await expect(page.locator('#access')).toHaveText('Network access not activated');
  await page.locator('#code').fill(activation);
@@ -33,10 +31,10 @@ test('real portal hydration, positive probe, activation, and language switch',as
  await expect(page.locator('#status')).toHaveText('متصل هستید');
  expect(errors).toEqual([]);
 });
-test('unobserved probe never shows connected',async({page})=>{
+test('unobserved probe never shows connected',async({page,request})=>{
  const errors=detectErrors(page);
- await page.route(/https:\/\/[a-f0-9]{32}\.probe\.localhost\//,route=>route.fulfill({status:200,body:''}));
  await page.goto('/');
+ await expect.poll(async()=> (await (await request.get('/__fixture/probes')).json()).requests,{message:'Browser must attempt the probe even without DNS observation',timeout:8000}).toBeGreaterThan(0);
  await expect(page.locator('#status')).toHaveText('Private DNS not detected',{timeout:15000});
  expect(errors).toEqual([]);
 });

@@ -15,9 +15,11 @@ trap 'exit 1' HUP INT TERM
 {
  echo '{'
  echo '    admin off'
+ echo '    auto_https disable_redirects'
  echo '}'
- echo 'http://localhost:32120 {'
+ echo 'https://localhost:32120 {'
  echo '    bind 127.0.0.1'
+ echo '    tls internal'
  # Reuse the exact production headers, rather than a weaker test CSP.
  awk '/^[[:space:]]*header \{/{p=1}p{print}p&&/^[[:space:]]*\}/{exit}' Caddyfile
  sed -n '/^[[:space:]]*redir \/admin /p' Caddyfile
@@ -31,6 +33,12 @@ trap 'exit 1' HUP INT TERM
         file_server
     }
 }
+# Synthetic wildcard TLS target; the real probe hostname uses default HTTPS.
+https://*.probe.localhost {
+    bind 127.0.0.1
+    tls internal
+    reverse_proxy localhost:32119
+}
 CADDY
 } > "$tmp/Caddyfile"
 grep -q "script-src 'self'" "$tmp/Caddyfile"
@@ -41,9 +49,9 @@ docker run -d --name "$container" --network host -e PUBLIC_HOSTNAME=localhost \
  caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 >/dev/null
 # Confirm Caddy actually serves the export and exact restrictive policy.
 for i in 1 2 3 4 5 6 7 8 9 10; do
- if curl --noproxy '*' -fsS -D "$tmp/headers" http://localhost:32120/ -o /dev/null; then break; fi
+ if curl -k --noproxy '*' -fsS -D "$tmp/headers" https://localhost:32120/ -o /dev/null; then break; fi
  sleep 1
 done
 grep -i "content-security-policy:.*script-src 'self'" "$tmp/headers"
 cd ui
-SMARTDNS_BROWSER_BASE_URL=http://localhost:32120 npm test
+SMARTDNS_BROWSER_BASE_URL=https://localhost:32120 npm test
