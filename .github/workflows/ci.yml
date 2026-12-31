@@ -37,6 +37,14 @@ jobs:
           npx --no-install playwright install --with-deps chromium
           cd ..
           sh scripts/test-ui-browser.sh
+      - name: Retain synthetic admin design previews
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: smartdns-admin-design-previews
+          path: ui/test-results/**/*-preview.png
+          if-no-files-found: error
+          retention-days: 7
       - run: sh -n scripts/init.sh && sh -n scripts/package.sh && sh -n scripts/build-ui.sh
       - run: sh scripts/package.sh amd64 && sh scripts/package.sh arm64
       - run: sha256sum -c bin/releases/*.sha256

@@ -202,10 +202,12 @@ test('advanced explicit policies preview draft vs saved and load revision histor
  expect(errors).toEqual([]);
 });
 
-test('focused sections, gateway preview, responsive navigation and preserved policy draft',async({page})=>{
+test('focused sections, gateway preview, responsive navigation and preserved policy draft',async({page},testInfo)=>{
  const errors=detectErrors(page);
- await page.setViewportSize({width:390,height:844});
+ await page.setViewportSize({width:1440,height:1000});
  await login(page);
+ await page.screenshot({path:testInfo.outputPath('desktop-preview.png'),fullPage:true,animations:'disabled'});
+ await page.setViewportSize({width:390,height:844});
  await expect(page.locator('#nav-overview')).toHaveAttribute('aria-current','page');
  await expect(page.locator('#deviceForm')).toBeHidden();
  await expect(page.locator('#policyForm')).toBeHidden();
@@ -219,6 +221,7 @@ test('focused sections, gateway preview, responsive navigation and preserved pol
  await page.locator('#gateway-host').fill('new.example.net');await page.locator('#gateway-preview').click();
  await expect(page.locator('#gateway-preview-result')).toContainText('Preview only');
  await expect(page.locator('#gateway-preview-result')).toContainText('203.0.113.10');
+ await page.screenshot({path:testInfo.outputPath('mobile-preview.png'),fullPage:true,animations:'disabled'});
  await page.locator('#gateway-host').fill('example.org');await page.locator('#gateway-preview').click();
  await expect(page.locator('#gateway-preview-result')).toContainText('conflicts');
  await page.locator('#nav-policies').click();
