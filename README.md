@@ -77,6 +77,10 @@ Save the displayed code privately and set **only the displayed `ADMIN_SHA256` di
 The dashboard shows active managed-device grants, active networks/relay counts, aggregate DNS and upstream attempt counters, cache statistics, rule count and uptime. It does not expose client IPs, DNS query names, credential hashes or browsing history. By default device modifications are operator-only via CLI and the admin API is read-only. A separate opt-in [managed mode](docs/management.md) enables transactional device and policy changes, one-time codes and a bounded configuration audit. The 0.4 preview adds offline migration, validated private backup and restore-candidate commands. Status is an aggregate snapshot, not an individual-device traffic monitor or proof that an external service is available.
 
 
+## Client diagnostics
+
+The optional separate [smartdns-check CLI](docs/client-diagnostics.md) verifies real UDP, TCP, DoT and opt-in authenticated DoH from the client network. It is cross-built for Linux, Windows and macOS, never changes system DNS, and uses the genuine gateway probe rather than an arbitrary successful response.
+
 ## Policy and maintenance
 
 Use `config/direct-hosts.txt` for **exact hostnames** that must resolve normally even if a selected suffix includes them. An example for networks that can reach GitHub directly is `github.com` and `www.github.com` (one line each). `raw.githubusercontent.com` and other selected hosts remain routed. You may instead use an ignored `config/direct-hosts.local.txt` with `DIRECT_HOSTS_PATH=/app/config/direct-hosts.local.txt`. No wildcard or suffix matching is used. Change the catalogs and signal SIGHUP; both are validated before the routing policy is replaced. Invalid configuration preserves the previous policy. Existing leases remain intact.

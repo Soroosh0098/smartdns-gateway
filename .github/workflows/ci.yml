@@ -34,3 +34,22 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Build cross-platform client diagnostics
+        run: |
+          for os in linux darwin windows; do
+            for arch in amd64 arm64; do
+              sh scripts/package-client.sh "$os" "$arch"
+            done
+          done
+          sha256sum -c bin/client-releases/*.sha256
+      - name: Retain verified client packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: smartdns-check-dev-packages
+          path: |
+            bin/client-releases/*.tar.gz
+            bin/client-releases/*.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (0.4.0 development)
+## Unreleased (0.5.0 development)
+
+- Separate SmartDNS client diagnostic CLI, verifying individual UDP/TCP/DoT/DoH transports and genuine unique gateway probes.
+- Explicit pinned gateway IP with verified TLS hostname, no proxy/redirects, opt-in private DoH stdin, machine-readable results and isolated dual-control tests.
+- Independent client packages cross-built for Linux, macOS and Windows amd64/arm64; server image unchanged.
+
+## 0.4.0 development
 
 - Operator-only validated import from file-mode and legacy shared activation configuration, private backup, validation and restore-candidate commands. No in-place overwrite.
 - Recovery revision advancement, restore audit event and explicit rollback instructions. Compiled CLI smoke test in CI.
