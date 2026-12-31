@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased (0.5.0 development)
+## Unreleased (0.6.0 development)
+
+- Operator-only release verifier: trusted SHA-256, full Git identity, architecture, bounded safe archive and explicit empty policy checks. Exclusive private staging with verification marker.
+- Isolated prior/current package and state rollback rehearsal including invalid candidate rejection and CI scratch image validation. No production service is started.
+
+## 0.5.0 development
 
 - Separate SmartDNS client diagnostic CLI, verifying individual UDP/TCP/DoT/DoH transports and genuine unique gateway probes.
 - Explicit pinned gateway IP with verified TLS hostname, no proxy/redirects, opt-in private DoH stdin, machine-readable results and isolated dual-control tests.

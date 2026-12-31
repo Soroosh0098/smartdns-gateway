@@ -77,6 +77,10 @@ Save the displayed code privately and set **only the displayed `ADMIN_SHA256` di
 The dashboard shows active managed-device grants, active networks/relay counts, aggregate DNS and upstream attempt counters, cache statistics, rule count and uptime. It does not expose client IPs, DNS query names, credential hashes or browsing history. By default device modifications are operator-only via CLI and the admin API is read-only. A separate opt-in [managed mode](docs/management.md) enables transactional device and policy changes, one-time codes and a bounded configuration audit. The 0.4 preview adds offline migration, validated private backup and restore-candidate commands. Status is an aggregate snapshot, not an individual-device traffic monitor or proof that an external service is available.
 
 
+## Verified release staging
+
+The 0.6 preview adds a separate [release verifier and rollback rehearsal](docs/release-deployment.md). It checks a trusted archive checksum, exact clean Git build identity, architecture and safe package contents before optionally staging a new private directory. It never deploys automatically.
+
 ## Client diagnostics
 
 The optional separate [smartdns-check CLI](docs/client-diagnostics.md) verifies real UDP, TCP, DoT and opt-in authenticated DoH from the client network. It is cross-built for Linux, Windows and macOS, never changes system DNS, and uses the genuine gateway probe rather than an arbitrary successful response.

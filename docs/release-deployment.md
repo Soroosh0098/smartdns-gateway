@@ -1,0 +1,45 @@
+# Release verification and rollback rehearsal (0.6 development preview)
+
+This phase provides an operator-only package verifier and isolated rehearsal. It is not an automatic production updater. A release must have a trusted expected SHA-256 and exact commit from its verified GitHub Actions run. A checksum downloaded from an untrusted source alongside an archive does not establish authenticity. Verify the artifact, release provenance and commit before running any newly downloaded executable.
+
+## Verify and stage
+
+Build the verifier from a reviewed, pinned checkout using the existing Go workflow, or use an already verified verifier from a previous installation:
+
+```sh
+go build -trimpath -o ./bin/smartdns-release-linux ./cmd/smartdns-release
+./bin/smartdns-release-linux \
+  -archive smartdns-gateway-dev-linux-amd64.tar.gz \
+  -sha256 TRUSTED_ARCHIVE_SHA256 \
+  -commit FULL_EXPECTED_COMMIT_SHA \
+  -arch amd64 \
+  -stage /path/to/private/new-release-directory
+```
+
+Use the matching amd64 or arm64 release. The verifier accepts the v0.5/v0.6 server archive layout: bounded compressed and expanded size, expected files only, no links, special files, traversal, duplicates, privileged modes, live state or active routing catalog. It inspects the Linux ELF and embedded Go build identity, exact clean Git revision and architecture before making a stage. The optional operator verifier binary in a v0.6 archive is inspected likewise. It does not execute package code. The marker `.release-verified.json` is written last in the newly created private staging directory. A missing marker means staging did not finish. An existing destination is always refused. The marker records the checked archive digest and revision, but does **not** prevent later file modification. Reverify from the original trusted archive if the stage is uncertain. Without `-stage` the command only checks the archive.
+
+Build or obtain the verifier separately from a trusted source; never extract a new release with an unreviewed archive tool and execute the verifier from it to bootstrap trust. The two runtime images remain small: only the prebuilt gateway binary and required license files enter the scratch image, not the operator verifier, client tool, Go compiler or source tree.
+
+## Operator-controlled upgrade
+
+1. Confirm the current resolver/Caddy health and exact project identity. Record the current image ID, private configuration, managed state revision, certificate volume identity, correct Compose files and existing published/listening ports. Do not copy private files into source control or an archive intended for distribution.
+2. Run an isolated staging rehearsal before cutover. Verify the expected release checksum and commit, prepare a new private staging directory, and build the candidate scratch image with the prebuilt verified binary. Give the candidate and prior image **distinct, immutable local tags/IDs**; never retag the only copy of the running image.
+3. For managed mode, use the existing management backup operation to make a protected snapshot and record its revision. Verify the candidate's config using an isolated copy of the snapshot and the candidate binary or container. Do not run two writers against the active file. Review any state modifications that occurred since the snapshot. Legacy/file mode likewise requires the matching prior private configuration.
+4. During an authorized maintenance window, stop only the intended resolver writer, retain its latest protected state and prior image, validate the candidate against that exact state, then start the candidate using the existing project identity and expected mounts. Keep Caddy and cert volumes intact where compatible; do not start a parallel production service on the same host ports.
+5. Check authenticated version/status, portal HTTPS certificate, expected DNS/DoT/DoH transports from an authorized test device, negative controls and actual probe. Use a disposable device for tests to avoid roaming an existing device. Confirm both routing catalogs and newly saved configuration work, container health, bounded logs, and restart policy. A public HTTPS page alone does not establish DNS health.
+
+## Rollback
+
+If the candidate fails configuration validation, do not stop the old working service. If it fails after cutover, stop only the candidate, restore the matching pre-upgrade state and configuration with the preserved prior image, and start the old project using its original identity. If the current configuration changed after cutover, preserve it separately before rollback; restoring historical state can re-enable revoked credentials. Review and rotate as appropriate. Do not delete rollback images, snapshots, certs or the old project just to reclaim space before an independently verified recovery. Verify health again after restoring. A successful preflight is not a measured live rollback time.
+
+## Automated rehearsal
+
+CI checks both architecture archives, stages the native current and pinned v0.5 previous release, initializes a synthetic private device catalog using the previous version, validates the candidate using the same state, rejects intentionally invalid candidate state and verifies the previous binary against the exact preserved snapshot. It also builds both scratch images using prebuilt binaries and runs isolated `check-config` commands on `--network none` with a read-only synthetic state mount. For a non-root CI runner the isolated image entrypoints are made executable by that fixture UID, and config checks run as the owner of the synthetic bind mount with capabilities dropped. It deliberately publishes no ports and does not start either DNS service in production. This demonstrates package, image and state rollback compatibility, not real network cutover or timing.
+
+```sh
+sh scripts/test-release-rehearsal.sh --docker
+# For a host with no Docker engine, the binary/state rehearsal only:
+sh scripts/test-release-rehearsal.sh --without-docker
+```
+
+Run from a clean Git checkout containing the pinned prior commit and both verified candidate archives or allow the script to build them externally. No real credentials or production paths are needed. The test removes only its isolated temporary checkout, data and unique rehearsal image tags.
