@@ -3,9 +3,11 @@ package main
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"maps"
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -19,24 +21,32 @@ type lease struct {
 	until  time.Time
 	window time.Time
 	count  int
+	grants map[string]time.Time
 }
 type service struct {
-	ip              netip.Addr
-	hash            [32]byte
-	dohHash         [32]byte
-	domain          string
-	leaseTTL        time.Duration
-	apiWindow       time.Time
-	apiCount        int
-	domains         []string
-	domainMu        sync.RWMutex
-	bootstrapWindow time.Time
-	bootstrapCount  int
-	mu              sync.Mutex
-	leases          map[netip.Addr]*lease
-	probes          map[string]probe
-	dnsSlots        chan struct{}
-	proxySlots      chan struct{}
+	ip                                                             netip.Addr
+	hash                                                           [32]byte
+	dohHash                                                        [32]byte
+	domain                                                         string
+	leaseTTL                                                       time.Duration
+	apiWindow                                                      time.Time
+	apiCount                                                       int
+	domains                                                        []string
+	domainMu                                                       sync.RWMutex
+	bootstrapWindow                                                time.Time
+	bootstrapCount                                                 int
+	mu                                                             sync.Mutex
+	leases                                                         map[netip.Addr]*lease
+	probes                                                         map[string]probe
+	dnsSlots                                                       chan struct{}
+	proxySlots                                                     chan struct{}
+	devices                                                        map[string]deviceCredential
+	relayConns                                                     map[netip.Addr]map[net.Conn]struct{}
+	upstreams                                                      []upstreamConfig
+	cache                                                          *dnsCache
+	adminHash                                                      [32]byte
+	started                                                        time.Time
+	queries, upstreamAttempts, upstreamSuccesses, upstreamFailures atomic.Uint64
 }
 
 var forbidden = []netip.Prefix{
@@ -72,6 +82,9 @@ func addrIP(a net.Addr) netip.Addr {
 	ip, _ := netip.ParseAddr(h)
 	return ip.Unmap()
 }
+
+const legacyDevice = ""
+
 func (s *service) allowed(ip netip.Addr) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -96,27 +109,137 @@ func (s *service) permitDNS(ip netip.Addr) bool {
 	l.count++
 	return true
 }
-func (s *service) activate(ip netip.Addr) bool {
+func (s *service) authenticateLocked(code string, doh bool) (string, bool) {
+	if s.devices == nil {
+		digest := s.hash
+		if doh {
+			digest = s.dohHash
+		}
+		if digest == ([32]byte{}) {
+			return "", false
+		}
+		return legacyDevice, matchToken(code, digest)
+	}
+	for id, device := range s.devices {
+		digest := device.activation
+		if doh {
+			digest = device.doh
+		}
+		if matchToken(code, digest) {
+			return id, true
+		}
+	}
+	return "", false
+}
+func (s *service) validCredential(code string, doh bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.authenticateLocked(code, doh)
+	return ok
+}
+func (s *service) closeRelaysLocked(ip netip.Addr) {
+	for conn := range s.relayConns[ip] {
+		_ = conn.Close()
+	}
+	delete(s.relayConns, ip)
+}
+func (s *service) refreshLeaseLocked(ip netip.Addr, l *lease, now time.Time) {
+	l.until = time.Time{}
+	for id, until := range l.grants {
+		if !now.Before(until) {
+			delete(l.grants, id)
+			continue
+		}
+		if until.After(l.until) {
+			l.until = until
+		}
+	}
+	if len(l.grants) == 0 {
+		delete(s.leases, ip)
+		s.closeRelaysLocked(ip)
+	}
+}
+func (s *service) sweepLocked(now time.Time) {
+	for ip, l := range s.leases {
+		s.refreshLeaseLocked(ip, l, now)
+	}
+}
+func (s *service) sweepLeases() { s.mu.Lock(); defer s.mu.Unlock(); s.sweepLocked(time.Now()) }
+
+// Authentication and granting are atomic with credential reload, so a revoked credential cannot grant a stale lease.
+func (s *service) activateCredential(ip netip.Addr, code string, doh bool) (authenticated, granted bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id, ok := s.authenticateLocked(code, doh)
+	if !ok {
+		return false, false
+	}
 	if !publicIP(ip) || ip == s.ip {
+		return true, false
+	}
+	now := time.Now()
+	s.sweepLocked(now)
+	if s.leases[ip] == nil && len(s.leases) >= 128 {
+		return true, false
+	}
+	if id != legacyDevice {
+		for old, l := range s.leases {
+			if old != ip {
+				delete(l.grants, id)
+				s.refreshLeaseLocked(old, l, now)
+			}
+		}
+	}
+	l := s.leases[ip]
+	if l == nil {
+		l = &lease{grants: map[string]time.Time{}}
+		s.leases[ip] = l
+	}
+	l.grants[id] = now.Add(s.leaseTTL)
+	s.refreshLeaseLocked(ip, l, now)
+	return true, true
+}
+func (s *service) replaceDevices(next map[string]deviceCredential) bool {
+	if adminConflicts(s.adminHash, next) {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	n := time.Now()
-	for k, v := range s.leases {
-		if !n.Before(v.until) {
-			delete(s.leases, k)
+	now := time.Now()
+	for ip, l := range s.leases {
+		for id := range l.grants {
+			d, ok := next[id]
+			if !ok || s.devices[id] != d {
+				delete(l.grants, id)
+			}
 		}
+		s.refreshLeaseLocked(ip, l, now)
 	}
-	if l, ok := s.leases[ip]; ok {
-		l.until = n.Add(s.leaseTTL)
-		return true
-	}
-	if len(s.leases) >= 128 {
+	s.devices = maps.Clone(next)
+	return true
+}
+func (s *service) registerRelay(conn net.Conn) bool {
+	ip := addrIP(conn.RemoteAddr())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.leases[ip]
+	if l == nil || !time.Now().Before(l.until) {
 		return false
 	}
-	s.leases[ip] = &lease{until: n.Add(s.leaseTTL)}
+	if s.relayConns[ip] == nil {
+		s.relayConns[ip] = map[net.Conn]struct{}{}
+	}
+	s.relayConns[ip][conn] = struct{}{}
 	return true
+}
+func (s *service) unregisterRelay(conn net.Conn) {
+	ip := addrIP(conn.RemoteAddr())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.relayConns[ip], conn)
+	if len(s.relayConns[ip]) == 0 {
+		delete(s.relayConns, ip)
+	}
 }
 func matchToken(code string, hash [32]byte) bool {
 	if len(code) != 64 {

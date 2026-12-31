@@ -1,9 +1,9 @@
 package main
 
 import (
-	"encoding/hex"
 	"errors"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,8 +14,14 @@ type config struct {
 	ip                      netip.Addr
 	domain                  string
 	activationHash, dohHash [32]byte
+	adminHash               [32]byte
 	leaseTTL                time.Duration
 	domainsPath             string
+	devicesPath             string
+	devices                 map[string]deviceCredential
+	upstreams               []upstreamConfig
+	cacheSize               int
+	cacheTTL                time.Duration
 }
 
 func validHostname(name string) bool {
@@ -52,21 +58,33 @@ func loadConfig(get func(string) string) (config, error) {
 	if !validHostname(c.domain) || publicSuffix(c.domain) {
 		return c, errors.New("PUBLIC_HOSTNAME must be a DNS hostname")
 	}
-	for _, pair := range []struct {
-		name string
-		dst  *[32]byte
-	}{{"ACTIVATION_SHA256", &c.activationHash}, {"DOH_SHA256", &c.dohHash}} {
-		raw, e := hex.DecodeString(get(pair.name))
-		if e != nil || len(raw) != 32 {
-			return c, errors.New(pair.name + " must contain a SHA-256 digest")
+	c.devicesPath = get("DEVICES_PATH")
+	if c.devicesPath != "" {
+		if get("ACTIVATION_SHA256") != "" || get("DOH_SHA256") != "" {
+			return c, errors.New("device mode cannot use legacy shared credentials")
 		}
-		copy(pair.dst[:], raw)
-		if *pair.dst == ([32]byte{}) {
-			return c, errors.New(pair.name + " cannot be zero")
+		c.devices, err = readDevices(c.devicesPath)
+		if err != nil {
+			return c, errors.New("invalid device catalog")
+		}
+	} else {
+		c.activationHash, err = parseDigest(get("ACTIVATION_SHA256"))
+		if err != nil {
+			return c, errors.New("invalid ACTIVATION_SHA256")
+		}
+		c.dohHash, err = parseDigest(get("DOH_SHA256"))
+		if err != nil {
+			return c, errors.New("invalid DOH_SHA256")
+		}
+		if c.activationHash == c.dohHash {
+			return c, errors.New("activation and DoH credentials must differ")
 		}
 	}
-	if c.activationHash == c.dohHash {
-		return c, errors.New("activation and DoH credentials must differ")
+	if v := get("ADMIN_SHA256"); v != "" {
+		c.adminHash, err = parseDigest(v)
+		if err != nil || c.adminHash == c.activationHash || c.adminHash == c.dohHash || adminConflicts(c.adminHash, c.devices) {
+			return c, errors.New("ADMIN_SHA256 must be a distinct credential digest")
+		}
 	}
 	c.leaseTTL = 6 * time.Hour
 	if v := get("LEASE_TTL"); v != "" {
@@ -78,6 +96,24 @@ func loadConfig(get func(string) string) (config, error) {
 	c.domainsPath = get("DOMAINS_PATH")
 	if c.domainsPath == "" {
 		c.domainsPath = "/app/domains.txt"
+	}
+	c.upstreams, err = parseUpstreams(get("UPSTREAMS"), c.ip)
+	if err != nil {
+		return c, err
+	}
+	c.cacheSize = 1024
+	c.cacheTTL = 10 * time.Minute
+	if v := get("CACHE_SIZE"); v != "" {
+		c.cacheSize, err = strconv.Atoi(v)
+		if err != nil || c.cacheSize < 0 || c.cacheSize > 4096 {
+			return c, errors.New("CACHE_SIZE must be 0..4096")
+		}
+	}
+	if v := get("CACHE_MAX_TTL"); v != "" {
+		c.cacheTTL, err = time.ParseDuration(v)
+		if err != nil || c.cacheTTL < time.Second || c.cacheTTL > time.Hour {
+			return c, errors.New("CACHE_MAX_TTL must be 1s..1h")
+		}
 	}
 	return c, nil
 }

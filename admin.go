@@ -1,0 +1,113 @@
+package main
+
+import (
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+)
+
+func adminConflicts(hash [32]byte, devices map[string]deviceCredential) bool {
+	if hash == ([32]byte{}) {
+		return false
+	}
+	for _, d := range devices {
+		if d.activation == hash || d.doh == hash {
+			return true
+		}
+	}
+	return false
+}
+func adminToken(out io.Writer) error {
+	code, digest, e := freshDeviceCode()
+	if e != nil {
+		return e
+	}
+	_, e = fmt.Fprintf(out, "Admin code: %s\nADMIN_SHA256=%s\nStore the code privately; set the hash in .env and recreate only the resolver.\n", code, hex.EncodeToString(digest[:]))
+	return e
+}
+
+type adminDevice struct {
+	ID        string `json:"id"`
+	Active    bool   `json:"active"`
+	ExpiresIn int64  `json:"expiresIn"`
+}
+type cacheStatus struct {
+	Entries        int    `json:"entries"`
+	Capacity       int    `json:"capacity"`
+	Hits           uint64 `json:"hits"`
+	Misses         uint64 `json:"misses"`
+	EstimatedBytes int    `json:"estimatedBytes"`
+}
+type adminStatus struct {
+	Version           string        `json:"version"`
+	Uptime            int64         `json:"uptime"`
+	DeviceMode        bool          `json:"deviceMode"`
+	Devices           []adminDevice `json:"devices"`
+	ActiveNetworks    int           `json:"activeNetworks"`
+	ActiveRelays      int           `json:"activeRelays"`
+	DomainRules       int           `json:"domainRules"`
+	UpstreamMode      string        `json:"upstreamMode"`
+	UpstreamCount     int           `json:"upstreamCount"`
+	Queries           uint64        `json:"queries"`
+	UpstreamAttempts  uint64        `json:"upstreamAttempts"`
+	UpstreamSuccesses uint64        `json:"upstreamSuccesses"`
+	UpstreamFailures  uint64        `json:"upstreamFailures"`
+	Cache             cacheStatus   `json:"cache"`
+}
+
+func (s *service) adminStatus(now time.Time) adminStatus {
+	x := adminStatus{Version: version, Uptime: int64(now.Sub(s.started).Seconds()), Devices: []adminDevice{}, UpstreamCount: len(s.upstreams), Queries: s.queries.Load(), UpstreamAttempts: s.upstreamAttempts.Load(), UpstreamSuccesses: s.upstreamSuccesses.Load(), UpstreamFailures: s.upstreamFailures.Load()}
+	if len(s.upstreams) > 0 {
+		x.UpstreamMode = s.upstreams[0].network
+	}
+	s.domainMu.RLock()
+	x.DomainRules = len(s.domains)
+	s.domainMu.RUnlock()
+	s.mu.Lock()
+	x.DeviceMode = s.devices != nil
+	active := map[string]time.Time{}
+	for ip, l := range s.leases {
+		if now.Before(l.until) {
+			x.ActiveNetworks++
+			x.ActiveRelays += len(s.relayConns[ip])
+		}
+		for id, until := range l.grants {
+			if now.Before(until) && until.After(active[id]) {
+				active[id] = until
+			}
+		}
+	}
+	for id := range s.devices {
+		entry := adminDevice{ID: id}
+		if until, ok := active[id]; ok {
+			entry.Active = true
+			entry.ExpiresIn = int64(until.Sub(now).Seconds())
+		}
+		x.Devices = append(x.Devices, entry)
+	}
+	s.mu.Unlock()
+	sort.Slice(x.Devices, func(i, j int) bool { return x.Devices[i].ID < x.Devices[j].ID })
+	if s.cache != nil {
+		s.cache.mu.Lock()
+		x.Cache = cacheStatus{len(s.cache.entries), s.cache.capacity, s.cache.hits, s.cache.misses, s.cache.cost}
+		s.cache.mu.Unlock()
+	}
+	return x
+}
+func (s *service) adminAPI(w http.ResponseWriter, r *http.Request) {
+	if s.adminHash == ([32]byte{}) {
+		http.NotFound(w, r)
+		return
+	}
+	code, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || !matchToken(code, s.adminHash) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="SmartDNS administration"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	jsonReply(w, http.StatusOK, s.adminStatus(time.Now()))
+}

@@ -21,10 +21,10 @@ func TestACL(t *testing.T) {
 	if s.allowed(ip) || s.permitDNS(ip) {
 		t.Fatal("unactivated allowed")
 	}
-	if s.activate(netip.MustParseAddr("127.0.0.1")) {
+	if _, ok := s.activateCredential(netip.MustParseAddr("127.0.0.1"), strings.Repeat("a", 64), false); ok {
 		t.Fatal("loopback activation")
 	}
-	if !s.activate(ip) || !s.permitDNS(ip) {
+	if _, ok := s.activateCredential(ip, strings.Repeat("a", 64), false); !ok || !s.permitDNS(ip) {
 		t.Fatal("valid activation failed")
 	}
 	s.leases[ip].until = time.Now().Add(-time.Second)
@@ -132,7 +132,7 @@ func TestBootstrapPortal(t *testing.T) {
 func TestReloadPreservesAccess(t *testing.T) {
 	s := fixture()
 	ip := netip.MustParseAddr("8.8.4.4")
-	if !s.activate(ip) {
+	if _, ok := s.activateCredential(ip, strings.Repeat("a", 64), false); !ok {
 		t.Fatal("activation")
 	}
 	if e := s.reload([]byte("claude.com\nantigravity.google\nclaude.com\n")); e != nil {

@@ -34,15 +34,22 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.Method == "GET" && r.URL.Path == "/api/admin/status":
+		s.adminAPI(w, r)
 	case r.Method == "GET" && r.URL.Path == "/api/config":
 		jsonReply(w, 200, map[string]any{"hostname": s.domain, "address": s.ip.String(), "leaseSeconds": int(s.leaseTTL.Seconds())})
 	case r.Method == "POST" && r.URL.Path == "/api/activate":
 		var req struct{ Code string }
-		if e := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); e != nil || !matchToken(req.Code, s.hash) {
+		if e := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); e != nil {
 			jsonReply(w, 403, map[string]any{"ok": false})
 			return
 		}
-		if !s.activate(ip) {
+		auth, granted := s.activateCredential(ip, req.Code, false)
+		if !auth {
+			jsonReply(w, 403, map[string]any{"ok": false})
+			return
+		}
+		if !granted {
 			jsonReply(w, 429, map[string]any{"ok": false})
 			return
 		}
@@ -60,7 +67,8 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 		token := r.URL.Query().Get("token")
 		jsonReply(w, 200, map[string]any{"connected": len(token) == 32 && s.probeSeen(token, false)})
 	case strings.HasPrefix(r.URL.Path, "/dns-query/"):
-		if !matchToken(strings.TrimPrefix(r.URL.Path, "/dns-query/"), s.dohHash) {
+		code := strings.TrimPrefix(r.URL.Path, "/dns-query/")
+		if !s.validCredential(code, true) {
 			http.NotFound(w, r)
 			return
 		}
@@ -88,11 +96,16 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad DNS message", 400)
 			return
 		}
-		if !s.activate(ip) || !s.permitDNS(ip) {
+		auth, granted := s.activateCredential(ip, code, true)
+		if !auth {
+			http.NotFound(w, r)
+			return
+		}
+		if !granted || !s.permitDNS(ip) {
 			http.Error(w, "rate limit", 429)
 			return
 		}
-		m := s.resolve(q)
+		m := s.resolveContext(r.Context(), q)
 		b, e := m.Pack()
 		if e != nil {
 			http.Error(w, "DNS response error", 502)

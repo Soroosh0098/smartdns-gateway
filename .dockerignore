@@ -6,3 +6,5 @@
 !third_party/
 !third_party/**
 !NOTICE.md
+
+!LICENSE

@@ -16,10 +16,12 @@ func response(q *dns.Msg, rcode int) *dns.Msg {
 	m.AuthenticatedData = false
 	return m
 }
-func (s *service) resolve(q *dns.Msg) *dns.Msg {
+func (s *service) resolve(q *dns.Msg) *dns.Msg { return s.resolveContext(context.Background(), q) }
+func (s *service) resolveContext(ctx context.Context, q *dns.Msg) *dns.Msg {
 	if q.Response || q.Opcode != dns.OpcodeQuery || len(q.Question) != 1 {
 		return response(q, dns.RcodeFormatError)
 	}
+	s.queries.Add(1)
 	question := q.Question[0]
 	if question.Qclass != dns.ClassINET || question.Qtype == dns.TypeAXFR || question.Qtype == dns.TypeIXFR || question.Qtype == dns.TypeANY {
 		return response(q, dns.RcodeRefused)
@@ -43,43 +45,7 @@ func (s *service) resolve(q *dns.Msg) *dns.Msg {
 			return response(q, dns.RcodeSuccess)
 		}
 	}
-	select {
-	case s.dnsSlots <- struct{}{}:
-		defer func() { <-s.dnsSlots }()
-	default:
-		return response(q, dns.RcodeServerFailure)
-	}
-	upstream := new(dns.Msg)
-	upstream.SetQuestion(question.Name, question.Qtype)
-	upstream.Question[0].Qclass = question.Qclass
-	upstream.RecursionDesired = true
-	upstream.CheckingDisabled = q.CheckingDisabled
-	do := false
-	if opt := q.IsEdns0(); opt != nil {
-		do = opt.Do()
-	}
-	upstream.SetEdns0(1232, do)
-	for _, server := range []string{"1.1.1.1:53", "8.8.8.8:53"} {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		c := &dns.Client{Net: "udp", Timeout: 2 * time.Second, UDPSize: 1232}
-		m, _, err := c.ExchangeContext(ctx, upstream, server)
-		if err == nil && m != nil && m.Truncated {
-			c.Net = "tcp"
-			m, _, err = c.ExchangeContext(ctx, upstream, server)
-		}
-		cancel()
-		if err != nil || m == nil || !m.Response || len(m.Question) != 1 || canonical(m.Question[0].Name) != name || m.Question[0].Qtype != question.Qtype || m.Question[0].Qclass != question.Qclass || m.Id != upstream.Id {
-			continue
-		}
-		m.Id = q.Id
-		m.Question = q.Question
-		m.RecursionDesired = q.RecursionDesired
-		if m.Rcode == dns.RcodeServerFailure {
-			continue
-		}
-		return m
-	}
-	return response(q, dns.RcodeServerFailure)
+	return s.forward(ctx, q)
 }
 
 // Bootstrap provides only the portal's own public address before activation.
@@ -125,7 +91,9 @@ func (s *service) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		}
 		// Drop unauthorized UDP instead of creating a public amplification endpoint.
 		if w.RemoteAddr().Network() != "udp" {
-			_ = w.WriteMsg(response(q, dns.RcodeRefused))
+			m := response(q, dns.RcodeRefused)
+			m.RecursionAvailable = false
+			_ = w.WriteMsg(m)
 			_ = w.Close()
 		}
 		return

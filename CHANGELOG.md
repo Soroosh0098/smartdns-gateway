@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased (0.1.0 development)
+## Unreleased (0.2.0 development)
+
+- Optional per-device activation/DoH tokens, operator-only management CLI, atomic live revocation and roaming grants.
+- Configurable authenticated DoT upstreams, explicit plaintext-only mode, no silent fallback and bounded TTL-aware LRU DNS cache.
+- Optional independent administrator credential and bilingual read-only dashboard with aggregate resolver health and device grant status (no raw DNS names or IP addresses).
+- Verified encrypted upstream and inbound DNS-over-TLS fixtures, wrong-certificate rejection and restricted relay address discovery.
+
+## 0.1.0 development baseline
 
 - Portable hostname and public IP configuration; default empty allowlist.
 - Distinct activation and DoH credentials, bounded HTTP and pre-SNI connections.

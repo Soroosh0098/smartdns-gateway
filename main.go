@@ -18,6 +18,8 @@ import (
 	"github.com/miekg/dns"
 )
 
+const version = "0.2.0-dev"
+
 var appLog = log.New(os.Stderr, "smartdns: ", log.LstdFlags)
 
 func run() error {
@@ -47,6 +49,18 @@ func run() error {
 				return
 			case <-hup:
 			}
+			if cfg.devicesPath != "" {
+				next, e := readDevices(cfg.devicesPath)
+				if e != nil {
+					appLog.Print("device catalog reload rejected; previous configuration retained")
+				} else {
+					if s.replaceDevices(next) {
+						appLog.Printf("device catalog updated: %d devices", len(next))
+					} else {
+						appLog.Print("device catalog reload rejected; conflicts with administrator credential")
+					}
+				}
+			}
 
 			raw, e := os.ReadFile(cfg.domainsPath)
 			if e == nil {
@@ -54,6 +68,19 @@ func run() error {
 			}
 			if e != nil {
 				appLog.Print("domain catalog reload rejected; previous configuration retained")
+			}
+		}
+	}()
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				s.sweepLeases()
+				s.cache.prune(time.Now())
 			}
 		}
 	}()
@@ -100,8 +127,21 @@ func main() {
 	log.SetOutput(io.Discard) // tcpproxy logs unmatched connections with client addresses.
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "device-add", "device-revoke", "device-list":
+			if err := deviceCommand(os.Args[1:], os.Stdout); err != nil {
+				appLog.Fatal(err)
+			}
+			return
+		case "admin-token":
+			if len(os.Args) != 2 {
+				appLog.Fatal("usage: admin-token")
+			}
+			if err := adminToken(os.Stdout); err != nil {
+				appLog.Fatal(err)
+			}
+			return
 		case "version":
-			fmt.Println("SmartDNS Gateway v0.1.0-dev")
+			fmt.Println("SmartDNS Gateway v" + version)
 			return
 		case "check-config":
 			cfg, err := loadConfig(os.Getenv)
@@ -118,7 +158,7 @@ func main() {
 			fmt.Println("configuration valid")
 			return
 		default:
-			appLog.Fatal("usage: smartdns-gateway [version|check-config]")
+			appLog.Fatal("usage: smartdns-gateway [version|check-config|device-add|device-revoke|device-list|admin-token]")
 		}
 	}
 	if e := run(); e != nil {

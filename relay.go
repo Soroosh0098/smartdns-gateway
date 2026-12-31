@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/inetaf/tcpproxy"
+	"github.com/miekg/dns"
 )
 
 func (s *service) dialPublic(ctx context.Context, network, address string) (net.Conn, error) {
@@ -18,16 +19,12 @@ func (s *service) dialPublic(ctx context.Context, network, address string) (net.
 	if e != nil || port != "443" || !s.selected(host) {
 		return nil, errors.New("disallowed destination")
 	}
-	resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, network, "1.1.1.1:53")
-	}}
-	ips, e := resolver.LookupNetIP(ctx, "ip4", host)
-	if e != nil {
-		return nil, e
-	}
+	q := new(dns.Msg)
+	q.SetQuestion(dns.Fqdn(host), dns.TypeA)
+	ips := answerIPs(host, s.forward(ctx, q))
 	d := &net.Dialer{Timeout: 5 * time.Second}
 	for _, a := range ips {
-		if !publicIP(a) || a == s.ip {
+		if !publicIP(a) || a == s.ip || localInterfaceIP(a) {
 			continue
 		}
 		c, err := d.DialContext(ctx, "tcp4", net.JoinHostPort(a.String(), "443"))
@@ -44,10 +41,11 @@ type gatedTarget struct {
 }
 
 func (g gatedTarget) HandleConn(c net.Conn) {
-	if !g.s.allowed(addrIP(c.RemoteAddr())) {
+	if !g.s.registerRelay(c) {
 		_ = c.Close()
 		return
 	}
+	defer g.s.unregisterRelay(c)
 	select {
 	case g.s.proxySlots <- struct{}{}:
 		defer func() { <-g.s.proxySlots }()

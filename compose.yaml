@@ -12,6 +12,12 @@ services:
     volumes:
       - caddy-data:/certs:ro
       - ./config:/app/config:ro
+      - type: bind
+        source: ${CA_BUNDLE_PATH:-/etc/ssl/certs/ca-certificates.crt}
+        target: /etc/ssl/certs/ca-certificates.crt
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]

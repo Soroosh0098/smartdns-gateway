@@ -6,7 +6,9 @@ A small self-hosted DNS gateway for private network access using Go and Caddy. O
 
 - DNS over UDP/TCP, TLS (DoT) and HTTPS (DoH)
 - Explicit, operator-controlled DNS policy; optional selective TLS passthrough (no TLS interception).
-- Roaming IP leases for native DNS clients, plus a separate DoH credential.
+- Roaming IP leases, optional per-device activation/DoH credentials and revocation.
+- Bounded positive/negative DNS caching and authenticated DNS-over-TLS upstreams.
+- Optional bilingual, read-only administration dashboard with an independent credential and aggregate metrics.
 - Genuine resolver connection test, bounded request/connection resources, hot reload of domain rules.
 - Static Go binary; build outside Docker. No database or compiler in the runtime image.
 
@@ -33,15 +35,56 @@ Requirements: Go toolchain matching go.mod for the external build (omit Go and s
 
 Caddy needs a public certificate; verify certificate readiness and all protocols before relying on the service. Host networking is intentionally Linux-only in this deployment.
 
+## Per-device access (recommended for multiple devices)
+
+For a new install, use `sh scripts/init.sh YOUR_PUBLIC_IP dns.example.net --devices` instead of step 1. Build the Linux binary (step 3), then run these local commands on the host. A developer archive already includes the binary.
+
+```sh
+./bin/smartdns-gateway-linux device-add config/devices.local.json phone
+./bin/smartdns-gateway-linux device-add config/devices.local.json laptop
+./bin/smartdns-gateway-linux device-list config/devices.local.json
+```
+
+Save the two codes per device privately. Use its activation code in the portal and its separate DoH code in `https://YOUR_DNS_HOST/dns-query/DOH_CODE`. The JSON catalog contains hashes only, is ignored in Git, and is mounted read-only to the service. Start the service after generating at least one device. The device mode is explicitly selected by `DEVICES_PATH=/app/config/devices.local.json`; shared `ACTIVATION_SHA256` and `DOH_SHA256` must be empty in this mode. An empty catalog denies all ordinary traffic.
+
+For an existing legacy deployment, generate a fresh device catalog with `device-add`, set `DEVICES_PATH`, clear both shared hashes in `.env`, validate the new config and recreate only the resolver. This intentionally clears existing legacy leases. Never publish your own `.env`, catalog or generated codes. Manage the file through one local operator at a time (the CLI has an exclusive writer lock). If a crashed writer leaves a lock file, confirm no writer is active before removing it.
+
+To revoke access:
+
+```sh
+./bin/smartdns-gateway-linux device-revoke config/devices.local.json phone
+docker compose kill -s HUP resolver
+```
+
+The resolver loads valid catalog changes without restarting and removes grants from removed/rotated devices immediately, closing active TLS relay connections when the source IP loses its last grant. Expiration closes such connections within the periodic 5-second sweep. One managed device roams to one current IPv4 at a time; multiple managed devices at a shared carrier IP may retain independent grants, but a shared IP is still not an authenticated individual device. Legacy shared credentials retain their old lease behavior.
+
+## Encrypted upstreams and cache
+
+The default is `UPSTREAMS='tls://1.1.1.1:853#one.one.one.one,tls://8.8.8.8:853#dns.google'`. Each TLS endpoint uses an explicit public IPv4 plus verified certificate hostname. The Linux host CA bundle is mounted read-only (default `/etc/ssl/certs/ca-certificates.crt`, override with `CA_BUNDLE_PATH` for other distributions). The resolver uses the same upstream policy for relay address lookup and normal DNS; no implicit plaintext fallback. If outbound port 853 is unavailable, an operator may explicitly select a plaintext-only list such as `UPSTREAMS=udp://1.1.1.1:53,udp://8.8.8.8:53`; mixing transport types is rejected. Outbound failures return SERVFAIL rather than stale answers. Sources: [Cloudflare DoT](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-tls/), [Google secure DNS](https://developers.google.com/speed/public-dns/docs/secure-transports).
+
+`CACHE_SIZE=1024` (0 disables, maximum 4096) and `CACHE_MAX_TTL=10m` (1s–1h) control a bounded in-memory LRU cache with an additional approximate 8 MiB memory-cost cap. Record TTLs age; negative entries require an enclosing SOA and use its minimum/TTL ([RFC 2308](https://www.rfc-editor.org/info/rfc2308/)). Truncated responses, zero TTL, excessive size, network/server failures, and EDNS options are not cached. CD/DO/AD request variations are kept separate. The cache is not a DNSSEC validator, does not persist to disk and never caches the synthetic policy/probe responses. The gateway still trusts its configured resolver and does not hide traffic from that resolver.
+
+## Administration dashboard (optional)
+
+Disabled by default. Generate an independent administrator code on the local host:
+
+```sh
+./bin/smartdns-gateway-linux admin-token
+```
+
+Save the displayed code privately and set **only the displayed `ADMIN_SHA256` digest** in `.env`. It must differ from every activation and DoH digest. Validate the configuration and recreate just the resolver (`docker compose up -d --no-deps resolver`). Visit `https://YOUR_DNS_HOST/admin.html` and enter the admin code. It stays in the tab's memory and is sent only in a TLS-protected Authorization header, never in the URL or local storage. Disconnect when finished. To disable, remove the hash and recreate the resolver.
+
+The dashboard shows active managed-device grants, active networks/relay counts, aggregate DNS and upstream attempt counters, cache statistics, rule count and uptime. It does not expose client IPs, DNS query names, credential hashes or browsing history. Device modifications are deliberately operator-only via CLI; the public admin endpoint is read-only. Status is an aggregate snapshot, not an individual-device traffic monitor or proof that an external service is available.
+
 ## Policy and maintenance
 
-Edit `config/domains.txt` with one exact suffix per line (comments with #). The default catalog is empty so no destination is forwarded by default. A selected A query returns the gateway IPv4; AAAA/HTTPS/SVCB return no records. This is a deliberate local policy, not a DNSSEC-authenticated answer. Other requests go to public upstream DNS; upstreams are not yet encrypted. Use a DNS-only A record for the portal. The gateway is not a full VPN, does not relay QUIC or arbitrary traffic, and cannot guarantee service or account availability. Observe applicable laws and service policies.
+Edit `config/domains.txt` with one exact suffix per line (comments with #). The default catalog is empty so no destination is forwarded by default. A selected A query returns the gateway IPv4; AAAA/HTTPS/SVCB return no records. This is a deliberate local policy, not a DNSSEC-authenticated answer. Other requests use the configured upstream DNS. Default upstreams use authenticated DNS-over-TLS; explicit plaintext configuration is supported without silent downgrade. Use a DNS-only A record for the portal. The gateway is not a full VPN, does not relay QUIC or arbitrary traffic, and cannot guarantee service or account availability. Observe applicable laws and service policies.
 
 Validate changed config before signaling a reload with `docker compose kill -s HUP resolver`. The directory mount permits atomic file replacement; malformed lists retain the last valid configuration. Reload retains active leases; restart clears them. To rotate credentials, regenerate *separately*, coordinate clients, update hashes and recreate resolver, not the database (none). Retain previous images and protected config for rollback.
 
 ## Developer archives
 
-Run sh scripts/package.sh amd64 (or arm64) from the source checkout to create a local development archive and checksum under bin/releases. It includes a prebuilt binary and a fresh empty policy, not your working configuration or credentials. These are development builds, not a stable release.
+Download checksum-verified development archives from a successful `main` run in GitHub Actions, or run `sh scripts/package.sh amd64` (or `arm64`) from the source checkout to create a local development archive and checksum under bin/releases. It includes a prebuilt binary and a fresh empty policy, not your working configuration or credentials. These are development builds, not a stable release.
 
 ## Development
 
@@ -51,7 +94,7 @@ go vet ./...
 go test -race ./...  # supported host C compiler required
 ```
 
-Status: v0.1 development foundation. A stable release still requires full integration testing and independent security review. See [roadmap](docs/roadmap.md).
+Status: v0.2 development preview. A stable release still requires full external integration testing and independent security review. See [roadmap](docs/roadmap.md).
 
 ## License
 
