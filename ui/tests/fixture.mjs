@@ -7,7 +7,7 @@ const root=path.resolve('../site');
 const admin='e'.repeat(64), activation='a'.repeat(64);
 let state;
 function reset(){
- state={active:false,revision:1,domains:['example.org'],directHosts:['www.example.org'],devices:['phone'],writes:true,managed:true,audit:[{revision:1,action:'initialize',at:'2026-01-01T00:00:00Z'}],counter:0,probes:new Map(),observe:false,probeRequests:0,sessions:new Set()};
+ state={active:false,revision:1,domains:['example.org'],directHosts:['www.example.org'],devices:['phone'],access:[],writes:true,managed:true,audit:[{revision:1,action:'initialize',at:'2026-01-01T00:00:00Z'}],counter:0,probes:new Map(),observe:false,probeRequests:0,sessions:new Set()};
 }
 reset();
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
@@ -51,16 +51,23 @@ http.createServer(async(req,res)=>{
     if(!cookie||!state.sessions.has(cookie))return json(res,401,{error:'unauthorized'});
     if(req.method!=='GET'&&req.headers.origin!==origin)return json(res,403,{error:'origin'});
    }
-   if(p==='/api/admin/status')return json(res,200,{version:'0.7.2-dev',uptime:3600,deviceMode:true,devices:state.devices.map(id=>({id,active:false,expiresIn:0})),activeNetworks:1,activeRelays:2,domainRules:state.domains.length,upstreamMode:'tcp-tls',upstreamSuccesses:10,upstreamFailures:0,httpRateLimited:0,probeRateLimited:0,activationRateLimited:0,queries:10,cache:{hits:3,misses:7,capacity:128,entries:4}});
+   if(p==='/api/admin/status')return json(res,200,{version:'0.8.0-dev',uptime:3600,deviceMode:true,devices:state.devices.map(id=>{const p=state.access.find(x=>x.id===id)||{};const active=!!p.staticIp&&!p.disabled;return {id,label:p.label,disabled:!!p.disabled,active,staticActive:active,permanent:active&&!p.staticUntil,expiresIn:0}}),activeNetworks:1,activeRelays:2,domainRules:state.domains.length,upstreamMode:'tcp-tls',upstreamSuccesses:10,upstreamFailures:0,httpRateLimited:0,probeRateLimited:0,activationRateLimited:0,queries:10,cache:{hits:3,misses:7,capacity:128,entries:4}});
    if(!state.managed)return json(res,404,{error:'not enabled'});
-   if(p==='/api/admin/management')return json(res,200,{revision:state.revision,writeEnabled:state.writes,domains:state.domains,directHosts:state.directHosts,devices:state.devices,audit:state.audit});
+   if(p==='/api/admin/management')return json(res,200,{revision:state.revision,writeEnabled:state.writes,domains:state.domains,directHosts:state.directHosts,devices:state.devices,audit:state.audit,access:state.access,defaultLeaseSeconds:21600,roamingPersistent:true});
    if(!state.writes)return json(res,403,{error:'read only'});
    const b=await body(req);
    if(b.revision!==state.revision)return json(res,409,{error:'revision conflict'});
    state.revision++;
    if(p.endsWith('/device')){
+    if(b.action==='access'){
+     if(!state.devices.includes(b.id)||!b.access)return json(res,400,{error:'bad access'});
+     state.access=state.access.filter(p=>p.id!==b.id);state.access.push({id:b.id,generation:state.revision,...b.access});
+     state.audit.push({revision:state.revision,action:'access',deviceId:b.id,at:'2026-01-01T00:00:00Z'});
+     return json(res,200,{revision:state.revision});
+    }
     if(b.action==='add')state.devices.push(b.id);
-    if(b.action==='revoke')state.devices=state.devices.filter(x=>x!==b.id);
+    if(b.action==='revoke'){state.devices=state.devices.filter(x=>x!==b.id);state.access=state.access.filter(p=>p.id!==b.id);}
+    if(b.action==='rotate'){state.access=state.access.map(p=>p.id===b.id?{...p,staticIp:'',staticUntil:0,generation:state.revision}:p);}
     state.audit.push({revision:state.revision,action:b.action,deviceId:b.id,at:'2026-01-01T00:00:00Z'});
     return json(res,200,b.action==='revoke'?{revision:state.revision}:{revision:state.revision,codes:{activation:'c'.repeat(64),doh:'d'.repeat(64)}});
    }

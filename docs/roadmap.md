@@ -2,23 +2,22 @@
 
 0.1: portable configuration, safe default empty catalog, separate access/DoH credentials, bounded listeners, tests, external build, deployment documentation, clean Git repository. Before tag: end-to-end testing against isolated DNS/TLS fixtures and Caddy, dependency vulnerability/license review, source and Git secret review, confirm release permissions and naming.
 
-0.2 core implemented: bounded DNS cache, TTL/negative-cache handling, TLS-authenticated configurable upstreams, individual device access/revocation through a local CLI and live reload. Optional independent admin authentication and bilingual read-only aggregate dashboard now implemented. 0.3 preview adds explicitly authorized transactional dashboard editing. 0.4 preview adds validated offline migration, private backup and restore-candidate commands with compiled CLI verification. 0.5 preview adds separately built cross-platform client transport diagnostics with real positive/negative protocol fixtures. 0.6 preview adds verified immutable release staging and isolated package/state/image rollback rehearsal. 0.7 preview hardens request fairness, credential handling, connection limits and certificate caching. 0.7.1 migrates both interfaces to a static Next.js export with bilingual, RTL-aware pages and browser regression coverage. 0.7.2 improves browser/system probe distinction and admin session renewal. Next: 0.8 administration, operations and observability; 0.9 release engineering, followed by physical device and independent live deployment validation and external security/release review.
+0.2 core implemented: bounded DNS cache, TTL/negative-cache handling, TLS-authenticated configurable upstreams, individual device access/revocation through a local CLI and live reload. Optional independent admin authentication and bilingual read-only aggregate dashboard now implemented. 0.3 preview adds explicitly authorized transactional dashboard editing. 0.4 preview adds validated offline migration, private backup and restore-candidate commands with compiled CLI verification. 0.5 preview adds separately built cross-platform client transport diagnostics with real positive/negative protocol fixtures. 0.6 preview adds verified immutable release staging and isolated package/state/image rollback rehearsal. 0.7 preview hardens request fairness, credential handling, connection limits and certificate caching. 0.7.1 migrates both interfaces to a static Next.js export with bilingual, RTL-aware pages and browser regression coverage. 0.7.2 improves browser/system probe distinction and admin session renewal. 0.8.0 implements device labels, disable/enable, custom roaming duration, explicitly approved static IP grants, and persistent expiring roaming leases with aggregate checkpoint health. Next: richer per-domain policy precedence and secure gateway hostname/certificate management, followed by release engineering, followed by physical device and independent live deployment validation and external security/release review.
 
 1.0: dual-stack evaluation, tested cross-platform clients, documented compatibility, externally compiled multi-architecture releases, image publishing and tested rollback.
 
 - Management preview: opt-in transactional device/policy controls and bounded configuration audit implemented; production migration, independent security review and usability testing remain separate.
 
-## Administration and operational roadmap (proposed)
+## Administration and operational roadmap
 
-1. **Users and devices.** Operator-assigned devices, labels, enabled/disabled state,
+1. **Users and devices (0.8.0 implemented).** Operator-assigned devices, labels, enabled/disabled state,
    lease duration and active access revocation; explicit exact public static IPv4
    grants per approved device, persistent only until removal or optional expiry.
    Never self-authorize an arbitrary IP, allow all addresses, or share client
    secrets across devices. Changing/revoking a grant must close its relays and
    prevent new DNS requests; migration and backup restore must preserve that
    decision and existing roaming credentials. Record bounded admin actions,
-   not user browsing history. Add roles and individual admin accounts before
-   multi-admin operation.
+   not user browsing history. Remaining: roles and individual admin accounts before multi-admin operation, independently recoverable off-host backups and restore drills.
 2. **Policy editor.** Search, add, remove, preview, validate and atomically
    commit domain rules. Explicit actions: direct exact host, direct suffix,
    selected TLS relay suffix, deny. The safe default remains direct DNS; direct

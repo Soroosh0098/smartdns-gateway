@@ -77,7 +77,8 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 			jsonReply(w, 429, map[string]any{"ok": false})
 			return
 		}
-		jsonReply(w, 200, map[string]any{"ok": true, "leaseSeconds": int(s.leaseTTL.Seconds())})
+		seconds, permanent := s.activationStatus(ip, req.Code)
+		jsonReply(w, 200, map[string]any{"ok": true, "leaseSeconds": seconds, "permanent": permanent})
 	case r.Method == "GET" && r.URL.Path == "/api/access":
 		jsonReply(w, 200, map[string]any{"active": s.allowed(ip)})
 	case r.Method == "POST" && r.URL.Path == "/api/probe":

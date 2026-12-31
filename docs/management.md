@@ -24,7 +24,7 @@ docker compose -f compose.yaml -f compose.management.yaml up -d
 
 Use the same Compose files for subsequent operations. Do not mount the entire configuration writable. To load managed state without browser writes, explicitly set `MANAGEMENT_WRITE_ENABLED: "false"` in a private override (after the management override). The file still supplies rules/devices and authenticated read-only inspection. In managed mode separate file-based policy paths are ignored and SIGHUP does not reload them. Legacy and file-based modes remain available without the override.
 
-Visit `https://YOUR_DNS_HOST/admin.html`. Use the independent admin credential; create devices and privately save each returned activation and DoH code once. If a response is lost, rotate that device rather than searching for a plaintext code in files or logs. Rotation and revocation immediately remove associated grants; an IP retaining a grant from another device retains IP-level access. Already in-flight DNS operations or policy-selected relay connections may finish; the new policy applies to subsequent selection. Cached or browser-held DNS answers can outlive a policy change.
+Visit `https://YOUR_DNS_HOST/admin.html`. Use the independent admin credential; create devices and privately save each returned activation and DoH code once. If a response is lost, rotate that device rather than searching for a plaintext code in files or logs. Rotation and revocation immediately remove all associated grants, including static IP grants; an IP retaining a grant from another device retains IP-level access. Already in-flight DNS operations or policy-selected relay connections may finish; the new policy applies to subsequent selection. Cached or browser-held DNS answers can outlive a policy change.
 
 ## Persistence, access and failures
 
@@ -32,8 +32,61 @@ Visit `https://YOUR_DNS_HOST/admin.html`. Use the independent admin credential; 
 - A failed save does not alter runtime policy or device credentials. An interrupted filesystem sync after the atomic rename is logged as a generic durability warning. Keep protected backups off-host and test restoration.
 - If the API reports a state lock, verify no writer is running before removing a stale `state.json.lock`. If disk contents changed unexpectedly, inspect the private file and restore a known-good copy or deliberately restart after offline validation. Never modify state concurrently by hand.
 - Snapshot/status endpoints require an authenticated opaque admin session or independent bearer token, never a URL token. JSON-only writes have size, revision and rate limits. The browser uses a Secure HttpOnly SameSite=Strict host-only cookie, no raw code persisted in cookies, URL or local/session storage; the input clears on submit. Cookie-authenticated writes, login and logout require the exact HTTPS Origin. Foreign Origin headers are rejected; absence of Origin supports authenticated CLI bearer clients.
-- State holds credential digests, operator-chosen IDs, policy rules and up to 200 configuration audit events (UTC time, revision, action and affected device ID). No DNS queries, client IPs, plaintext device codes or admin credential are recorded there. The audit is an operator history, not tamper-proof security evidence. Backups contain sensitive hashes and may contain private policy; never commit or publish them.
+- State holds credential digests, operator-chosen IDs, policy rules and up to 200 configuration audit events (UTC time, revision, action and affected device ID). No DNS queries, roaming client IPs, plaintext device codes or admin credential are recorded there. An explicitly configured static address is stored as a private access policy, not as traffic history. The audit is an operator history, not tamper-proof security evidence. Backups contain sensitive hashes and may contain private policy; never commit or publish them.
 - Use only authorized networks and service access; DNS or selective relay routing does not grant platform/account/region eligibility. Keep the independent administrator code private, use a trusted HTTPS connection and disconnect afterwards.
+
+## Device access and restart-safe roaming (0.8 preview)
+
+Select a device in the access-settings form. Set a label, disable/enable access,
+choose a roaming lease length (0 inherits the default; otherwise 60–86400
+seconds), and optionally approve one exact public IPv4 address with an absolute
+expiry (blank means until revoked). Static addresses must be under the client's
+control, may not be the gateway address, private, reserved, a CIDR, IPv6 or a
+duplicate assignment. An IP grant authorizes traffic from that entire address,
+including unrelated users behind a shared NAT. Do not assign shared carrier
+or dynamic mobile addresses as permanent grants. There is no public
+self-registration. A device can have one roaming grant alongside its static
+grant; roaming does not move its static address. Disabling a device removes
+both grants and rejects its activation and DoH credentials. Re-enabling
+explicitly reauthorizes its still-configured static address, not old roaming
+access. Rotation clears the static address and existing roaming grant; revoke
+deletes the device and settings. Editing access duration, static grant or enabled state invalidates existing
+roaming access for that device; a label-only edit does not. A revision-checked, audit-recorded edit is required.
+
+Managed mode defaults to persistent roaming. The private sibling file
+`state.json.leases.json` is bounded to 128 roaming grants and 64 KiB, mode 0600.
+It contains authorized addresses, expiry, device IDs and credential-derived
+fingerprints, not DNS queries or plaintext secrets. Static grants are rebuilt
+from validated state; roaming grants restore only if the state revision,
+fingerprint, enabled device, public IP, expiration and configured lifetime
+all match. New grants and IP moves are checkpointed before being accepted.
+Repeated renewal writes are coalesced to at most once per minute per device
+(or a quarter of a very short TTL); a bounded write budget limits checkpoint
+work. A failed write never moves a grant or lengthens it, although an already
+valid grant can continue until expiry. Corrupt/private-mode/mismatched
+checkpoints are ignored on startup. If activation fails because the file is
+unwritable or unsafe, stop the resolver and move that file aside privately;
+reactivate rather than restoring unknown old access. The status dashboard
+shows aggregate restored grants, checkpoint failures and last successful
+checkpoint time. At most 128 independently approved static and 128 roaming
+addresses exist in managed mode; ordinary DNS and relay rate limits still
+apply. Legacy and file-mode access remains volatile. The first 0.8 upgrade
+cannot recover old in-memory grants. Subsequent restarts preserve only
+valid unexpired grants and can shorten a renewed lease by the coalescing
+interval.
+
+To opt out, stop the resolver, move the private checkpoint out of the
+managed directory (do not reuse it), set `PERSIST_ROAMING_LEASES=false` and
+restart. Configuration refuses opt-out with an existing active checkpoint
+to prevent replay when persistence is re-enabled. If you back up or restore
+managed state, **do not restore the transient roaming checkpoint**; require
+reactivation, review all static grants and rotate/revoke compromised or
+revoked-since-snapshot devices before reconnecting. The 0.8 state remains
+compatible with older state files until access settings are committed. Older
+versions cannot read newly committed access policies or audit events: for
+rollback use the matching preserved pre-upgrade state/image and reconcile
+newer revocations/settings before starting; never blindly overwrite newer
+state. Use the existing protected managed mount and only one writer.
 
 ## API
 
@@ -79,3 +132,17 @@ Use a new private candidate path; do not overwrite live state. Before cutover, s
 The last-known revision must be at least that of the backup and below the revision limit. The restore candidate uses the next revision, so known outstanding edits from the pre-restore state cannot be accepted by revision match. If the last live revision is unknown, ensure all administrator sessions are disconnected before restoring and choose a conservative revision floor above the backup revision. Review the restored policy and device inventory: **a historical snapshot can re-enable credentials revoked after its timestamp**. Rotate or revoke those credentials before relying on the recovered service. Stop the resolver before replacing its live state, preserve the pre-restore file and validate the exact Compose configuration before restart. Do not copy backup files over a running writer. Test recovery in isolation first.
 
 The restore audit action requires 0.4 or newer. For rollback to 0.3 use the preserved pre-upgrade state and matching image, not a 0.4 restore candidate. Existing 0.3 states load on 0.4 without transformation.
+
+### Access settings API (0.8)
+
+`POST /api/admin/management/device` with the current revision, action
+`access`, device ID, and complete access settings object, for example:
+
+```json
+{"revision":7,"action":"access","id":"office","access":{"label":"Office network","disabled":false,"leaseSeconds":21600,"staticIp":"","staticUntil":0}}
+```
+
+The example leaves static access disabled. `staticUntil` is UTC Unix seconds
+(0 means permanent when an approved IP is set). The response contains only
+the new revision, not new credentials. Use the authenticated snapshot to
+read access settings and `defaultLeaseSeconds`/`roamingPersistent`.

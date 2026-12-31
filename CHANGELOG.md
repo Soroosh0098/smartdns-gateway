@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (0.7.2 development)
+## Unreleased (0.8.0 development)
+
+- Managed per-device labels, enable/disable, lease duration, exact admin-approved static IPv4 with optional expiry; revision-checked edits, immediate grant/relay invalidation and configuration audit events.
+- Private revision-and-credential-bound roaming checkpoint, bounded renewal writes, safe restart restoration, durable roaming moves and failure/expiry handling. No persistent browsing history or raw credentials.
+- Admin access form, static/roaming status, checkpoint metrics and tests for restart, expiry, revocation, rotation, failed checkpoint and unsafe replay. Existing managed state loads without rewriting.
+
+## 0.7.2 development
 
 - Distinguish browser DNS detection from network activation; add a separate unique manual system DNS test and retry after activation. No inferred connected state without a resolver-observed probe.
 - Searchable quick-add/remove domain rule drafts and per-device selection controls, retaining explicit revision-checked save.

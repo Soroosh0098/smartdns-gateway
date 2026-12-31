@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 type config struct {
 	management              *management
+	persistRoaming          bool
 	ip                      netip.Addr
 	domain                  string
 	activationHash, dohHash [32]byte
@@ -85,6 +87,12 @@ func loadConfig(get func(string) string) (config, error) {
 		c.devices = p.devices
 		c.directHosts = p.direct
 		c.management = &management{path: managedPath, writes: writes == "true", state: p.state}
+		for _, policy := range p.state.Access {
+			if policy.StaticIP == c.ip.String() {
+				return c, errors.New("static client IP cannot be the gateway address")
+			}
+		}
+		c.persistRoaming = true
 	} else if c.devicesPath != "" {
 		if get("ACTIVATION_SHA256") != "" || get("DOH_SHA256") != "" {
 			return c, errors.New("device mode cannot use legacy shared credentials")
@@ -110,6 +118,22 @@ func loadConfig(get func(string) string) (config, error) {
 		c.adminHash, err = parseDigest(v)
 		if err != nil || c.adminHash == c.activationHash || c.adminHash == c.dohHash || adminConflicts(c.adminHash, c.devices) {
 			return c, errors.New("ADMIN_SHA256 must be a distinct credential digest")
+		}
+	}
+	if v := get("PERSIST_ROAMING_LEASES"); v != "" {
+		if v != "true" && v != "false" {
+			return c, errors.New("PERSIST_ROAMING_LEASES must be true or false")
+		}
+		if v == "true" && c.management == nil {
+			return c, errors.New("persistent roaming requires managed mode")
+		}
+		c.persistRoaming = v == "true"
+	}
+	// Turning persistence off must not leave a reusable stale checkpoint.
+	// The operator may move it aside while the resolver is stopped.
+	if c.management != nil && !c.persistRoaming {
+		if _, e := os.Lstat(c.management.path + ".leases.json"); !errors.Is(e, os.ErrNotExist) {
+			return c, errors.New("move existing private roaming checkpoint aside before disabling persistence")
 		}
 	}
 	c.leaseTTL = 6 * time.Hour

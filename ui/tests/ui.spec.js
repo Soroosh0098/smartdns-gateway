@@ -68,7 +68,7 @@ test('unobserved probe never shows connected',async({page,request})=>{
 test('admin device lifecycle, one-time codes, policy stale draft and logout',async({page,request})=>{
  const errors=detectErrors(page);
  await login(page);
- await expect(page.locator('#version')).toHaveText('0.7.2-dev');
+ await expect(page.locator('#version')).toHaveText('0.8.0-dev');
  const session=await page.context().cookies();
  const cookie=session.find(x=>x.name==='__Host-smartdns-admin');
  expect(cookie).toBeTruthy();expect(cookie.httpOnly).toBe(true);expect(cookie.secure).toBe(true);expect(cookie.sameSite).toBe('Strict');expect(cookie.value).not.toBe(admin);
@@ -137,5 +137,29 @@ test('browser DNS not confirmed can independently verify system DNS',async({page
  // Observation is synthetic here, matching the separate resolver fixture.
  await request.post('/__fixture/mark',{data:{token}});
  await expect(page.locator('#status')).toHaveText('System DNS confirmed');
+ expect(errors).toEqual([]);
+});
+
+test('admin approves exact static IP and lease settings, then disables access',async({page})=>{
+ const errors=detectErrors(page);
+ await login(page);
+ await page.locator('#access-device').selectOption('phone');
+ await page.locator('#access-label').fill('Office laptop');
+ await page.locator('#access-lease').fill('60');
+ await page.locator('#access-static-ip').fill('1.1.1.1');
+ page.on('dialog',d=>d.accept());
+ await page.locator('#access-submit').click();
+ await expect(page.locator('#deviceRows')).toContainText('Office laptop');
+ await expect(page.locator('#deviceRows')).toContainText('Static IP');
+ await expect(page.locator('#deviceRows')).toContainText('Until revoked');
+ await expect(page.locator('#access-submit')).toBeEnabled();
+ await page.reload();await expect(page.locator('#dashboard')).toBeVisible();
+ await page.locator('#access-device').selectOption('phone');
+ await expect(page.locator('#access-static-ip')).toHaveValue('1.1.1.1');
+ await expect(page.locator('#access-lease')).toHaveValue('60');
+ await page.locator('#access-disabled').check();
+ await page.locator('#access-submit').click();
+ await expect(page.locator('#deviceRows')).toContainText('Disabled');
+ await expect(page.locator('#deviceRows')).not.toContainText('Static IP');
  expect(errors).toEqual([]);
 });

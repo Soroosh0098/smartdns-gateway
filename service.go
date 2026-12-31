@@ -13,7 +13,18 @@ func makeService(cfg config, domains []string) *service {
 	if cfg.management != nil {
 		domains = cfg.management.state.Domains
 	}
-	return &service{management: cfg.management, ip: cfg.ip, hash: cfg.activationHash, dohHash: cfg.dohHash, domain: cfg.domain, leaseTTL: cfg.leaseTTL, domains: append([]string(nil), domains...), directHosts: maps.Clone(cfg.directHosts), leases: make(map[netip.Addr]*lease), probes: make(map[string]probe), dnsSlots: make(chan struct{}, 64), proxySlots: make(chan struct{}, 128), devices: maps.Clone(cfg.devices), relayConns: make(map[netip.Addr]map[net.Conn]struct{}), upstreams: cfg.upstreams, cache: newDNSCache(cfg.cacheSize, cfg.cacheTTL), adminHash: cfg.adminHash, started: time.Now()}
+	s := &service{management: cfg.management, ip: cfg.ip, hash: cfg.activationHash, dohHash: cfg.dohHash, domain: cfg.domain, leaseTTL: cfg.leaseTTL, domains: append([]string(nil), domains...), directHosts: maps.Clone(cfg.directHosts), leases: make(map[netip.Addr]*lease), probes: make(map[string]probe), dnsSlots: make(chan struct{}, 64), proxySlots: make(chan struct{}, 128), devices: maps.Clone(cfg.devices), relayConns: make(map[netip.Addr]map[net.Conn]struct{}), upstreams: cfg.upstreams, cache: newDNSCache(cfg.cacheSize, cfg.cacheTTL), adminHash: cfg.adminHash, started: time.Now()}
+	if cfg.management != nil {
+		// Restore static grants from validated managed state first. No
+		// journal writes occur here. Then load only matching roaming grants.
+		_, policies, _ := normalizeAccess(cfg.management.state.Access, cfg.devices, cfg.management.state.Revision)
+		s.replaceAccessLocked(cfg.devices, policies, cfg.management.state.Revision)
+		if cfg.persistRoaming {
+			s.roamingPath = cfg.management.path + ".leases.json"
+			s.restoreRoamingLocked(time.Now())
+		}
+	}
+	return s
 }
 func parseDomains(raw []byte, domain string) ([]string, error) {
 	if len(raw) > 256*1024 {

@@ -14,6 +14,7 @@ export default function Portal() {
   const [checking, setChecking] = useState(false);
   const [manualToken,setManualToken]=useState('');
   const [activation, setActivation] = useState(null);
+  const [activationLease,setActivationLease]=useState(null);
   const [activating, setActivating] = useState(false);
   const probeRef = useRef(null), activateRef = useRef(null), accessRef = useRef(null);
   const refreshAccess = useCallback(async () => {
@@ -51,10 +52,10 @@ export default function Portal() {
     const code = input.value.trim(); input.value = '';
     if (!/^[a-f0-9]{64}$/.test(code)) { setActivation('activationFailed'); return; }
     const ctrl = new AbortController(); activateRef.current?.abort(); activateRef.current = ctrl;
-    setActivating(true); setActivation('activating');
+    setActivating(true); setActivation('activating');setActivationLease(null);
     try {
-      await api('/api/activate', { method: 'POST', body: { code }, signal: ctrl.signal });
-      if (!ctrl.signal.aborted) { setActivation('activationSuccess'); refreshAccess(); runProbe(); }
+      const result=await api('/api/activate', { method: 'POST', body: { code }, signal: ctrl.signal });
+      if (!ctrl.signal.aborted) { setActivationLease(result);setActivation('activationSuccess'); refreshAccess(); runProbe(); }
     } catch (error) {
       if (!ctrl.signal.aborted) setActivation(error.status === 429 ? 'activationRate' : error.status ? 'activationFailed' : 'networkError');
     } finally { if (!ctrl.signal.aborted) setActivating(false); }
@@ -80,7 +81,7 @@ export default function Portal() {
       </section>
       <section className="panel activation"><div className="section-heading"><div><p className="eyebrow">{t.roaming}</p><h2>{t.activateTitle}</h2></div><span className="badge">{t.private}</span></div>
         <p className="muted">{t.activateDetail}</p>
-        <form id="activate" onSubmit={activateNetwork}><label htmlFor="code">{t.code}</label><div className="row"><input id="code" name="code" type="password" maxLength={64} autoComplete="off" spellCheck={false} placeholder={t.placeholder} required dir="ltr"/><button className="button" type="submit" disabled={activating}>{activating?t.activating:t.activate}</button></div><p id="activation-result" role="status" className="muted">{activation && t[activation]}</p></form>
+        <form id="activate" onSubmit={activateNetwork}><label htmlFor="code">{t.code}</label><div className="row"><input id="code" name="code" type="password" maxLength={64} autoComplete="off" spellCheck={false} placeholder={t.placeholder} required dir="ltr"/><button className="button" type="submit" disabled={activating}>{activating?t.activating:t.activate}</button></div><p id="activation-result" role="status" className="muted">{activation && t[activation]} {activationLease?.permanent===true?t.staticLease:typeof activationLease?.leaseSeconds==='number'&&activationLease.leaseSeconds>0?t.leaseRemaining+' '+new Intl.NumberFormat(language).format(Math.ceil(activationLease.leaseSeconds/60))+' '+t.minutes:''}</p></form>
       </section>
       <section className="panel steps"><h2>{t.steps}</h2><ol><li>{t.step1}</li><li>{t.step2}</li><li>{t.step3}</li></ol></section>
       <footer>{t.privacy} · <a href="/admin.html">{t.admin}</a></footer>

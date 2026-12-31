@@ -30,9 +30,14 @@ func adminToken(out io.Writer) error {
 }
 
 type adminDevice struct {
-	ID        string `json:"id"`
-	Active    bool   `json:"active"`
-	ExpiresIn int64  `json:"expiresIn"`
+	ID            string `json:"id"`
+	Active        bool   `json:"active"`
+	ExpiresIn     int64  `json:"expiresIn"`
+	Label         string `json:"label,omitempty"`
+	Disabled      bool   `json:"disabled"`
+	StaticActive  bool   `json:"staticActive"`
+	Permanent     bool   `json:"permanent"`
+	RoamingActive bool   `json:"roamingActive"`
 }
 type cacheStatus struct {
 	Entries        int    `json:"entries"`
@@ -42,23 +47,27 @@ type cacheStatus struct {
 	EstimatedBytes int    `json:"estimatedBytes"`
 }
 type adminStatus struct {
-	Version               string        `json:"version"`
-	Uptime                int64         `json:"uptime"`
-	DeviceMode            bool          `json:"deviceMode"`
-	Devices               []adminDevice `json:"devices"`
-	ActiveNetworks        int           `json:"activeNetworks"`
-	ActiveRelays          int           `json:"activeRelays"`
-	DomainRules           int           `json:"domainRules"`
-	UpstreamMode          string        `json:"upstreamMode"`
-	UpstreamCount         int           `json:"upstreamCount"`
-	Queries               uint64        `json:"queries"`
-	UpstreamAttempts      uint64        `json:"upstreamAttempts"`
-	UpstreamSuccesses     uint64        `json:"upstreamSuccesses"`
-	UpstreamFailures      uint64        `json:"upstreamFailures"`
-	Cache                 cacheStatus   `json:"cache"`
-	HTTPRateLimited       uint64        `json:"httpRateLimited"`
-	ProbeRateLimited      uint64        `json:"probeRateLimited"`
-	ActivationRateLimited uint64        `json:"activationRateLimited"`
+	Version                   string        `json:"version"`
+	Uptime                    int64         `json:"uptime"`
+	DeviceMode                bool          `json:"deviceMode"`
+	Devices                   []adminDevice `json:"devices"`
+	ActiveNetworks            int           `json:"activeNetworks"`
+	ActiveRelays              int           `json:"activeRelays"`
+	DomainRules               int           `json:"domainRules"`
+	UpstreamMode              string        `json:"upstreamMode"`
+	UpstreamCount             int           `json:"upstreamCount"`
+	Queries                   uint64        `json:"queries"`
+	UpstreamAttempts          uint64        `json:"upstreamAttempts"`
+	UpstreamSuccesses         uint64        `json:"upstreamSuccesses"`
+	UpstreamFailures          uint64        `json:"upstreamFailures"`
+	Cache                     cacheStatus   `json:"cache"`
+	HTTPRateLimited           uint64        `json:"httpRateLimited"`
+	ProbeRateLimited          uint64        `json:"probeRateLimited"`
+	ActivationRateLimited     uint64        `json:"activationRateLimited"`
+	RoamingPersistent         bool          `json:"roamingPersistent"`
+	RoamingRestored           int           `json:"roamingRestored"`
+	RoamingCheckpointFailures uint64        `json:"roamingCheckpointFailures"`
+	RoamingLastCheckpoint     *time.Time    `json:"roamingLastCheckpoint,omitempty"`
 }
 
 func (s *service) adminStatus(now time.Time) adminStatus {
@@ -74,23 +83,47 @@ func (s *service) adminStatus(now time.Time) adminStatus {
 	s.domainMu.RUnlock()
 	s.mu.Lock()
 	x.DeviceMode = s.devices != nil
+	x.RoamingPersistent = s.roamingPath != ""
+	x.RoamingRestored = s.roamingRestored
+	x.RoamingCheckpointFailures = s.roamingCheckpointFailures
+	if !s.roamingLastCheckpoint.IsZero() {
+		at := s.roamingLastCheckpoint
+		x.RoamingLastCheckpoint = &at
+	}
 	active := map[string]time.Time{}
+	static := map[string]bool{}
+	roaming := map[string]bool{}
 	for ip, l := range s.leases {
 		if now.Before(l.until) {
 			x.ActiveNetworks++
 			x.ActiveRelays += len(s.relayConns[ip])
 		}
 		for id, until := range l.grants {
-			if now.Before(until) && until.After(active[id]) {
-				active[id] = until
+			if now.Before(until) {
+				roaming[id] = true
+				if until.After(active[id]) {
+					active[id] = until
+				}
+			}
+		}
+		for id, until := range l.static {
+			if now.Before(until) {
+				static[id] = true
+				if until.After(active[id]) {
+					active[id] = until
+				}
 			}
 		}
 	}
 	for id := range s.devices {
-		entry := adminDevice{ID: id}
+		p := s.devicePolicies[id]
+		entry := adminDevice{ID: id, Label: p.Label, Disabled: p.Disabled, StaticActive: static[id], RoamingActive: roaming[id]}
 		if until, ok := active[id]; ok {
 			entry.Active = true
-			entry.ExpiresIn = int64(until.Sub(now).Seconds())
+			entry.Permanent = until.Equal(permanentGrant)
+			if !entry.Permanent {
+				entry.ExpiresIn = int64(until.Sub(now).Seconds())
+			}
 		}
 		x.Devices = append(x.Devices, entry)
 	}

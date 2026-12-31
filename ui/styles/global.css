@@ -29,3 +29,6 @@ input,textarea,select{color:var(--text);background:var(--bg);border:1px solid va
 
 .rule-editor{margin-block:1.5rem;padding-block:1rem;border-block:1px solid var(--border,#d4d8df)}
 .rule-editor form{margin-block:1rem}.rule-editor td:first-child{overflow-wrap:anywhere;white-space:normal}.rule-editor .table-wrap{max-height:24rem;overflow:auto}
+
+#access-form>input,#access-form>select{display:block;width:100%;margin-block-end:1rem}
+.check-label{display:flex;align-items:center;gap:.65rem;margin-block:1rem}.check-label input{width:auto;min-height:auto}

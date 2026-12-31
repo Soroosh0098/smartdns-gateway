@@ -56,7 +56,7 @@ Origin. CLI bearer authentication remains supported. Password fields clear on
 submission; newly generated device codes are shown once in memory and cleared
 on sign-out, page navigation or the next mutation. Configuration writes
 use the same revision, conflict and confirmation rules as the Go API; a stale
-draft is retained and cannot overwrite a newer revision. Read-only and legacy
+draft is retained and cannot overwrite a newer revision. The device access form edits labels, enabled state, roaming duration and an approved exact static public IPv4 with optional expiry through the same revision-checked API. Existing roaming grants are invalidated for the edited device; no self-registration. Read-only and legacy
 configuration remain usable. All user-supplied strings are React-escaped.
 
 The supplied Caddy CSP remains `script-src 'self'; style-src 'self'`; static

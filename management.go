@@ -28,12 +28,13 @@ type auditEvent struct {
 	DeviceID string    `json:"deviceId,omitempty"`
 }
 type managedState struct {
-	Schema      int           `json:"schema"`
-	Revision    uint64        `json:"revision"`
-	Domains     []string      `json:"domains"`
-	DirectHosts []string      `json:"directHosts"`
-	Devices     []deviceEntry `json:"devices"`
-	Audit       []auditEvent  `json:"audit"`
+	Schema      int            `json:"schema"`
+	Revision    uint64         `json:"revision"`
+	Domains     []string       `json:"domains"`
+	DirectHosts []string       `json:"directHosts"`
+	Devices     []deviceEntry  `json:"devices"`
+	Audit       []auditEvent   `json:"audit"`
+	Access      []deviceAccess `json:"access,omitempty"`
 }
 type management struct {
 	mu     sync.Mutex
@@ -44,9 +45,10 @@ type management struct {
 	count  int
 }
 type preparedState struct {
-	state   managedState
-	devices map[string]deviceCredential
-	direct  map[string]bool
+	state    managedState
+	devices  map[string]deviceCredential
+	direct   map[string]bool
+	policies map[string]deviceAccess
 }
 
 func decodeStrict(r io.Reader, dst any) error {
@@ -111,6 +113,11 @@ func prepareManaged(st managedState, portal string, admin [32]byte) (preparedSta
 		return p, errors.New("conflicting administrator credential")
 	}
 	slices.SortFunc(st.Devices, func(a, b deviceEntry) int { return strings.Compare(a.ID, b.ID) })
+	access, policies, e := normalizeAccess(st.Access, devices, st.Revision)
+	if e != nil {
+		return p, e
+	}
+	st.Access = access
 	var last uint64
 	for _, a := range st.Audit {
 		if a.Revision <= last || a.Revision > st.Revision || a.At.IsZero() {
@@ -121,7 +128,7 @@ func prepareManaged(st managedState, portal string, admin [32]byte) (preparedSta
 			if a.DeviceID != "" {
 				return p, errors.New("invalid audit device")
 			}
-		case "add", "rotate", "revoke":
+		case "add", "rotate", "revoke", "access":
 			if !validDeviceID(a.DeviceID) {
 				return p, errors.New("invalid audit device")
 			}
@@ -133,7 +140,7 @@ func prepareManaged(st managedState, portal string, admin [32]byte) (preparedSta
 	if last != st.Revision {
 		return p, errors.New("invalid audit revision")
 	}
-	p = preparedState{st, devices, direct}
+	p = preparedState{state: st, devices: devices, direct: direct, policies: policies}
 	return p, nil
 }
 func readManaged(path string, portal string, admin [32]byte) (preparedState, error) {
@@ -214,11 +221,12 @@ func (s *service) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
 }
 
 type managementRequest struct {
-	Revision    uint64   `json:"revision"`
-	Action      string   `json:"action,omitempty"`
-	ID          string   `json:"id,omitempty"`
-	Domains     []string `json:"domains,omitempty"`
-	DirectHosts []string `json:"directHosts,omitempty"`
+	Revision    uint64      `json:"revision"`
+	Action      string      `json:"action,omitempty"`
+	ID          string      `json:"id,omitempty"`
+	Domains     []string    `json:"domains,omitempty"`
+	DirectHosts []string    `json:"directHosts,omitempty"`
+	Access      *accessEdit `json:"access,omitempty"`
 }
 type generatedCodes struct {
 	Activation string `json:"activation"`
@@ -245,7 +253,11 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 		for _, d := range m.state.Devices {
 			ids = append(ids, d.ID)
 		}
-		jsonReply(w, 200, map[string]any{"revision": m.state.Revision, "writeEnabled": m.writes, "domains": m.state.Domains, "directHosts": m.state.DirectHosts, "devices": ids, "audit": m.state.Audit})
+		access := m.state.Access
+		if access == nil {
+			access = []deviceAccess{}
+		}
+		jsonReply(w, 200, map[string]any{"revision": m.state.Revision, "writeEnabled": m.writes, "domains": m.state.Domains, "directHosts": m.state.DirectHosts, "devices": ids, "audit": m.state.Audit, "access": access, "defaultLeaseSeconds": int64(s.leaseTTL.Seconds()), "roamingPersistent": s.roamingPath != ""})
 		return
 	}
 	device := r.Method == "POST" && r.URL.Path == "/api/admin/management/device"
@@ -292,6 +304,7 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 	next.DirectHosts = slices.Clone(next.DirectHosts)
 	next.Devices = slices.Clone(next.Devices)
 	next.Audit = slices.Clone(next.Audit)
+	next.Access = slices.Clone(next.Access)
 	event := auditEvent{Revision: next.Revision + 1, At: now.UTC()}
 	var codes *generatedCodes
 	if device {
@@ -302,7 +315,38 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 		pos := slices.IndexFunc(next.Devices, func(d deviceEntry) bool { return d.ID == req.ID })
 		event.Action = req.Action
 		event.DeviceID = req.ID
+		if req.Action != "access" && req.Access != nil {
+			http.Error(w, "access settings require access action", 400)
+			return
+		}
+		accessPos := slices.IndexFunc(next.Access, func(p deviceAccess) bool { return p.ID == req.ID })
 		switch req.Action {
+		case "access":
+			if pos < 0 || req.Access == nil {
+				http.Error(w, "invalid access request", 400)
+				return
+			}
+			a := req.Access
+			previous := deviceAccess{ID: req.ID}
+			if accessPos >= 0 {
+				previous = next.Access[accessPos]
+			}
+			static := strings.TrimSpace(a.StaticIP)
+			if static == s.ip.String() || (a.StaticUntil != 0 && a.StaticUntil <= now.Unix() && (static != previous.StaticIP || a.StaticUntil != previous.StaticUntil)) {
+				http.Error(w, "invalid static IP or expiry", 400)
+				return
+			}
+			generation := event.Revision
+			// A label-only edit is metadata, not an access change.
+			if a.Disabled == previous.Disabled && a.LeaseSeconds == previous.LeaseSeconds && static == previous.StaticIP && a.StaticUntil == previous.StaticUntil {
+				generation = previous.Generation
+			}
+			p := deviceAccess{ID: req.ID, Generation: generation, Label: a.Label, Disabled: a.Disabled, LeaseSeconds: a.LeaseSeconds, StaticIP: static, StaticUntil: a.StaticUntil}
+			if accessPos < 0 {
+				next.Access = append(next.Access, p)
+			} else {
+				next.Access[accessPos] = p
+			}
 		case "add", "rotate":
 			if (req.Action == "add" && (pos >= 0 || len(next.Devices) >= maxDevices)) || (req.Action == "rotate" && pos < 0) {
 				http.Error(w, "device conflict", 409)
@@ -323,6 +367,13 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 				next.Devices = append(next.Devices, entry)
 			} else {
 				next.Devices[pos] = entry
+				if accessPos >= 0 {
+					// Rotation explicitly invalidates all existing access,
+					// including static grants. Retain label and policy.
+					next.Access[accessPos].StaticIP = ""
+					next.Access[accessPos].StaticUntil = 0
+					next.Access[accessPos].Generation = event.Revision
+				}
 			}
 			codes = &generatedCodes{ac, dc}
 		case "revoke":
@@ -331,12 +382,15 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			next.Devices = slices.Delete(next.Devices, pos, pos+1)
+			if accessPos >= 0 {
+				next.Access = slices.Delete(next.Access, accessPos, accessPos+1)
+			}
 		default:
 			http.Error(w, "invalid action", 400)
 			return
 		}
 	} else {
-		if req.ID != "" || req.Action != "" || req.Domains == nil || req.DirectHosts == nil {
+		if req.ID != "" || req.Action != "" || req.Domains == nil || req.DirectHosts == nil || req.Access != nil {
 			http.Error(w, "both rule arrays required", 400)
 			return
 		}
@@ -374,7 +428,7 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.domains = prepared.state.Domains
 	s.directHosts = prepared.direct
-	s.replaceDevicesLocked(prepared.devices)
+	s.replaceAccessLocked(prepared.devices, prepared.policies, prepared.state.Revision)
 	m.state = prepared.state
 	s.mu.Unlock()
 	s.domainMu.Unlock()

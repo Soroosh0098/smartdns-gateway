@@ -22,6 +22,7 @@ type lease struct {
 	window time.Time
 	count  int
 	grants map[string]time.Time
+	static map[string]time.Time
 }
 type service struct {
 	management                                                     *management
@@ -32,6 +33,7 @@ type service struct {
 	leaseTTL                                                       time.Duration
 	httpPublic, httpDoH, httpAdmin                                 sourceBudget
 	probeCreation, activationAttempts, adminLoginAttempts          sourceBudget
+	roamingWrites                                                  sourceBudget
 	adminSessions                                                  adminSessionStore
 	httpRateLimited, probeRateLimited, activationRateLimited       atomic.Uint64
 	certCache                                                      certificateCache
@@ -46,6 +48,14 @@ type service struct {
 	dnsSlots                                                       chan struct{}
 	proxySlots                                                     chan struct{}
 	devices                                                        map[string]deviceCredential
+	devicePolicies                                                 map[string]deviceAccess
+	roamingPath                                                    string
+	leaseRevision                                                  uint64
+	persistedRevision                                              uint64
+	persistedRoaming                                               map[string]roamingGrant
+	roamingLastCheckpoint                                          time.Time
+	roamingRestored                                                int
+	roamingCheckpointFailures                                      uint64
 	relayConns                                                     map[netip.Addr]map[net.Conn]struct{}
 	upstreams                                                      []upstreamConfig
 	cache                                                          *dnsCache
@@ -135,7 +145,7 @@ func (s *service) authenticateLocked(code string, doh bool) (string, bool) {
 		if doh {
 			digest = device.doh
 		}
-		if subtle.ConstantTimeCompare(hash[:], digest[:]) == 1 {
+		if subtle.ConstantTimeCompare(hash[:], digest[:]) == 1 && !s.devicePolicies[id].Disabled {
 			matched = id
 			valid = true
 		}
@@ -165,7 +175,16 @@ func (s *service) refreshLeaseLocked(ip netip.Addr, l *lease, now time.Time) {
 			l.until = until
 		}
 	}
-	if len(l.grants) == 0 {
+	for id, until := range l.static {
+		if !now.Before(until) {
+			delete(l.static, id)
+			continue
+		}
+		if until.After(l.until) {
+			l.until = until
+		}
+	}
+	if len(l.grants) == 0 && len(l.static) == 0 {
 		delete(s.leases, ip)
 		s.closeRelaysLocked(ip)
 	}
@@ -190,7 +209,25 @@ func (s *service) activateCredential(ip netip.Addr, code string, doh bool) (auth
 	}
 	now := time.Now()
 	s.sweepLocked(now)
-	if s.leases[ip] == nil && len(s.leases) >= 128 {
+	if s.management == nil && s.leases[ip] == nil && len(s.leases) >= 128 {
+		return true, false
+	}
+	p := s.devicePolicies[id]
+	// A static grant is independent of roaming; using it does not create a
+	// fallback dynamic lease that could survive static revocation.
+	if static, _, active := p.staticGrant(now); active && static == ip {
+		return true, true
+	}
+	until := now.Add(p.ttl(s.leaseTTL))
+	if err := s.checkpointActivationLocked(id, ip, until, now); err != nil {
+		s.roamingCheckpointFailures++
+		// Do not log request-dependent failures individually. A healthy
+		// existing grant may continue until its original expiry.
+		// A write failure never moves or extends a grant. A still-valid
+		// grant on this address can continue until its original expiry.
+		if l := s.leases[ip]; l != nil && now.Before(l.grants[id]) {
+			return true, true
+		}
 		return true, false
 	}
 	if id != legacyDevice {
@@ -201,12 +238,8 @@ func (s *service) activateCredential(ip netip.Addr, code string, doh bool) (auth
 			}
 		}
 	}
-	l := s.leases[ip]
-	if l == nil {
-		l = &lease{grants: map[string]time.Time{}}
-		s.leases[ip] = l
-	}
-	l.grants[id] = now.Add(s.leaseTTL)
+	l := s.leaseForLocked(ip)
+	l.grants[id] = until
 	s.refreshLeaseLocked(ip, l, now)
 	return true, true
 }
@@ -261,4 +294,30 @@ func matchToken(code string, hash [32]byte) bool {
 	}
 	h := sha256.Sum256([]byte(code))
 	return subtle.ConstantTimeCompare(h[:], hash[:]) == 1
+}
+
+// The activation response describes this device's actual access, not another
+// user's lease on the same carrier NAT address.
+func (s *service) activationStatus(ip netip.Addr, code string) (seconds int64, permanent bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id, ok := s.authenticateLocked(code, false)
+	if !ok {
+		return 0, false
+	}
+	l := s.leases[ip]
+	if l == nil {
+		return 0, false
+	}
+	end := l.grants[id]
+	if l.static[id].After(end) {
+		end = l.static[id]
+	}
+	if end.Equal(permanentGrant) {
+		return 0, true
+	}
+	if n := time.Until(end); n > 0 {
+		return int64((n + time.Second - 1) / time.Second), false
+	}
+	return 0, false
 }

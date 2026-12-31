@@ -62,7 +62,7 @@ To revoke access:
 docker compose kill -s HUP resolver
 ```
 
-The resolver loads valid catalog changes without restarting and removes grants from removed/rotated devices immediately, closing active TLS relay connections when the source IP loses its last grant. Expiration closes such connections within the periodic 5-second sweep. One managed device roams to one current IPv4 at a time; multiple managed devices at a shared carrier IP may retain independent grants, but a shared IP is still not an authenticated individual device. Legacy shared credentials retain their old lease behavior.
+The resolver loads valid catalog changes without restarting and removes grants from removed/rotated devices immediately, closing active TLS relay connections when the source IP loses its last grant. Expiration closes such connections within the periodic 5-second sweep. One managed device roams to one current IPv4 at a time and may also have an explicitly approved static IPv4; multiple managed devices at a shared carrier IP may retain independent grants, but a shared IP is still not an authenticated individual device. Legacy shared credentials retain their old lease behavior.
 
 ## Encrypted upstreams and cache
 
@@ -80,7 +80,9 @@ Disabled by default. Generate an independent administrator code on the local hos
 
 Save the displayed code privately and set **only the displayed `ADMIN_SHA256` digest** in `.env`. It must differ from every activation and DoH digest. Validate the configuration and recreate just the resolver (`docker compose up -d --no-deps resolver`). Visit `https://YOUR_DNS_HOST/admin.html` and enter the admin code. The code is sent once over HTTPS and exchanged for an opaque, Secure, HttpOnly, SameSite=Strict session cookie. Refreshes stay signed in; the server expires sessions after 30 minutes idle or eight hours absolute, or on sign-out or resolver restart. The raw admin code is never stored in the URL, cookies or browser storage. Operator clients may continue using a Bearer header. Sign out when finished. To disable, remove the hash and recreate the resolver.
 
-The dashboard shows active managed-device grants, active networks/relay counts, aggregate DNS and upstream attempt counters, cache statistics, rule count and uptime. It does not expose client IPs, DNS query names, credential hashes or browsing history. By default device modifications are operator-only via CLI and the admin API is read-only. A separate opt-in [managed mode](docs/management.md) enables transactional device and policy changes, one-time codes and a bounded configuration audit. The 0.4 preview adds offline migration, validated private backup and restore-candidate commands. Status is an aggregate snapshot, not an individual-device traffic monitor or proof that an external service is available.
+**Managed access settings (0.8):** Device labels, disable/enable, an optional per-device roaming duration, an approved exact static IPv4 with optional expiry, and restart-safe roaming grants. Static access is an IP-level grant, not proof of device identity; approve only addresses the user controls, never a shared mobile/carrier address. See [management and recovery](docs/management.md).
+
+The dashboard shows active managed-device grants, active networks/relay counts, aggregate DNS and upstream attempt counters, cache statistics, rule count and uptime. It does not expose roaming client IPs, DNS query names, credential hashes or browsing history. The authenticated access-settings editor shows only the administrator-configured static address, if any. By default device modifications are operator-only via CLI and the admin API is read-only. A separate opt-in [managed mode](docs/management.md) enables transactional device and policy changes, one-time codes and a bounded configuration audit. The 0.4 preview adds offline migration, validated private backup and restore-candidate commands. Status is an aggregate snapshot, not an individual-device traffic monitor or proof that an external service is available.
 
 
 ## Defensive limits
@@ -107,7 +109,7 @@ Why: HTTP/2 clients can reuse a TLS connection for different origins when their 
 
 Edit `config/domains.txt` with one exact suffix per line (comments with #). The default catalog is empty so no destination is forwarded by default. A selected A query returns the gateway IPv4; AAAA/HTTPS/SVCB return no records. This is a deliberate local policy, not a DNSSEC-authenticated answer. Other requests use the configured upstream DNS. Default upstreams use authenticated DNS-over-TLS; explicit plaintext configuration is supported without silent downgrade. Use a DNS-only A record for the portal. The gateway is not a full VPN, does not relay QUIC or arbitrary traffic, and cannot guarantee service or account availability. Observe applicable laws and service policies.
 
-Validate changed config before signaling a reload with `docker compose kill -s HUP resolver`. The directory mount permits atomic file replacement; malformed lists retain the last valid configuration. Reload retains active leases; restart clears them. To rotate credentials, regenerate *separately*, coordinate clients, update hashes and recreate resolver, not the database (none). Retain previous images and protected config for rollback.
+Validate changed config before signaling a reload with `docker compose kill -s HUP resolver`. The directory mount permits atomic file replacement; malformed lists retain the last valid configuration. Reload retains active leases. In managed mode 0.8 persists unexpired roaming grants in a protected local checkpoint and reconstructs approved static grants from state; legacy/file-mode leases remain volatile. The first upgrade from older versions requires one reactivation. The next restart may shorten a renewed roaming lease by at most the checkpoint interval. To rotate credentials, regenerate *separately*, coordinate clients, update hashes and recreate resolver, not the database (none). Retain previous images and protected config for rollback.
 
 ## Developer archives
 
@@ -121,7 +123,7 @@ go vet ./...
 go test -race ./...  # supported host C compiler required
 ```
 
-Status: v0.7.2 development preview. A stable release still requires full external integration testing and independent security review. See [roadmap](docs/roadmap.md).
+Status: v0.8.0 development preview. A stable release still requires full external integration testing and independent security review. See [roadmap](docs/roadmap.md).
 
 ## License
 

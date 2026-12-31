@@ -5,6 +5,13 @@ import { CopyButton, Header, useLanguage } from '../lib/components';
 import { adminTranslations } from '../lib/translations';
 
 const emptyDraft = { domains: '', directHosts: '', revision: null, dirty: false };
+const emptyAccess = {id:'',label:'',disabled:false,leaseMinutes:0,staticIp:'',staticExpiry:'',revision:null};
+function accessDraftFor(managed,id){
+ if(!managed||!id||!managed.devices.includes(id))return {...emptyAccess};
+ const p=managed.access?.find(x=>x.id===id)||{};const until=p.staticUntil?new Date(p.staticUntil*1000):null;
+ const local=until?new Date(until.getTime()-until.getTimezoneOffset()*60000).toISOString().slice(0,16):'';
+ return {id,label:p.label||'',disabled:!!p.disabled,leaseMinutes:(p.leaseSeconds||0)/60,staticIp:p.staticIp||'',staticExpiry:local,revision:managed.revision};
+}
 function savedDraft(managed) {
   return managed ? { domains: managed.domains.join('\n'), directHosts: managed.directHosts.join('\n'), revision: managed.revision, dirty: false } : { ...emptyDraft };
 }
@@ -16,14 +23,14 @@ function Metrics({ status, language, t }) {
   const total = status.cache.hits + status.cache.misses;
   const hit = status.cache.capacity===0 ? t.disabled : total ? num(Math.round(status.cache.hits/total*100))+'%' : '0%';
   const metrics = [['networks',num(status.activeNetworks)],['relays',num(status.activeRelays)],['queries',num(status.queries)],['upstream',status.upstreamMode==='tcp-tls'?'DoT':'UDP/TCP'],['success',num(status.upstreamSuccesses)],['failed',num(status.upstreamFailures)],['hits',hit],['entries',num(status.cache.entries)+' / '+num(status.cache.capacity)],['rules',num(status.domainRules)],['uptime',duration(status.uptime)]];
-  for (const [label,key] of [['httpLimited','httpRateLimited'],['probeLimited','probeRateLimited'],['activationLimited','activationRateLimited']]) if(typeof status[key]==='number') metrics.push([label,num(status[key])]);
+  for (const [label,key] of [['httpLimited','httpRateLimited'],['probeLimited','probeRateLimited'],['activationLimited','activationRateLimited'],['restoredLeases','roamingRestored'],['checkpointFailures','roamingCheckpointFailures']]) if(typeof status[key]==='number') metrics.push([label,num(status[key])]);
   return <section className="metrics" id="metrics" aria-label={t.status}>{metrics.map(([k,v])=><article className="panel metric" key={k}><span className="metric-label">{t[k]}</span><strong className="metric-value" dir="ltr">{v}</strong></article>)}</section>;
 }
 function Devices({ status, managed, language, t, onSelect, writeDisabled }) {
   const num = n => new Intl.NumberFormat(language).format(n);
   const duration = seconds => { const h=Math.floor(seconds/3600),m=Math.floor((seconds%3600)/60);return language==='fa'?num(h)+' ساعت '+num(m)+' دقیقه':num(h)+'h '+num(m)+'m'; };
   return <section className="panel"><div className="section-heading"><div><h2>{t.devices}</h2><p id="deviceMode" className="muted">{t[status.deviceMode?'managed':'legacy']}</p></div><span className="badge">{num(status.devices.length)}</span></div>
-    <div className="table-wrap"><table><thead><tr><th scope="col">{t.device}</th><th scope="col">{t.status}</th><th scope="col">{t.expires}</th>{managed&&<th scope="col">{t.actions}</th>}</tr></thead><tbody id="deviceRows">{status.devices.length ? status.devices.map(d=><tr key={d.id}><td dir="ltr">{d.id}</td><td><span className={'device-status '+(d.active?'active':'')}>{t[d.active?'active':'inactive']}</span></td><td>{d.active?duration(d.expiresIn):'—'}</td>{managed&&<td><button className="button secondary" type="button" disabled={writeDisabled} onClick={()=>onSelect(d.id)}>{t.selectDevice}</button></td>}</tr>):<tr><td colSpan={managed?4:3}>{t.none}</td></tr>}</tbody></table></div>
+    <div className="table-wrap"><table><thead><tr><th scope="col">{t.device}</th><th scope="col">{t.status}</th><th scope="col">{t.expires}</th>{managed&&<th scope="col">{t.actions}</th>}</tr></thead><tbody id="deviceRows">{status.devices.length ? status.devices.map(d=><tr key={d.id}><td><span dir="ltr">{d.id}</span>{d.label&&<div className="muted">{d.label}</div>}</td><td><span className={'device-status '+(d.active?'active':'')}>{t[d.disabled?'disabled':d.active?'active':'inactive']}</span>{d.staticActive&&<span className="badge">{t.staticAccess}</span>}{d.roamingActive&&<span className="badge">{t.roamingAccess}</span>}</td><td>{d.permanent?t.permanent:d.active?duration(d.expiresIn):'—'}</td>{managed&&<td><button className="button secondary" type="button" disabled={writeDisabled} onClick={()=>onSelect(d.id)}>{t.selectDevice}</button></td>}</tr>):<tr><td colSpan={managed?4:3}>{t.none}</td></tr>}</tbody></table></div>
     {!managed && <p className="muted" id="operatorHint">{t.operator}</p>}
   </section>;
 }
@@ -38,11 +45,12 @@ export default function Admin() {
   const [deviceId,setDeviceId] = useState(''), [deviceAction,setDeviceAction] = useState('add');
   const operation = useRef(null);
   const [logoutPending,setLogoutPending]=useState(false);
+  const [accessDraft,setAccessDraft]=useState(emptyAccess);
   const [ruleType,setRuleType]=useState('domains'),[ruleValue,setRuleValue]=useState(''),[ruleSearch,setRuleSearch]=useState(''),[ruleFeedback,setRuleFeedback]=useState('');
   const clearPrivate = useCallback(() => {
     operation.current?.abort(); operation.current = null;
     setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setBusy(false); setConflicted(false);
-    setDeviceId(''); setDeviceAction('add'); setMessage(''); setManageMessage(''); setUpdated(null);setRuleType('domains');setRuleValue('');setRuleSearch('');setRuleFeedback('');
+    setDeviceId(''); setDeviceAction('add'); setMessage(''); setManageMessage(''); setUpdated(null);setRuleType('domains');setRuleValue('');setRuleSearch('');setRuleFeedback('');setAccessDraft({...emptyAccess});
   }, []);
   // Refreshes and navigation use the opaque cookie; only sensitive one-time
   // codes and drafts are discarded on page hide. Logout is explicit.
@@ -65,7 +73,7 @@ export default function Admin() {
   }
   function finish(ctrl) { if(operation.current===ctrl){operation.current=null;setBusy(false);} }
   function current(ctrl) { return operation.current===ctrl && !ctrl.signal.aborted; }
-  async function snapshot(ctrl,{resetDraft=false}={}) {
+  async function snapshot(ctrl,{resetDraft=false,resetAccess=false}={}) {
     const nextStatus=await api('/api/admin/status',{signal:ctrl.signal});
     if(!nextStatus.cache || !Array.isArray(nextStatus.devices)) throw Error('status');
     let nextManaged=null;
@@ -74,6 +82,8 @@ export default function Admin() {
       if(!Array.isArray(nextManaged.domains)||!Array.isArray(nextManaged.directHosts)||!Array.isArray(nextManaged.audit)||!Number.isSafeInteger(nextManaged.revision))throw Error('management');
     }catch(error){if(error.status!==404)throw error;}
     if(!current(ctrl))return;
+    if(nextManaged?.access!==undefined&&!Array.isArray(nextManaged.access))throw Error('access');
+    if(resetAccess)setAccessDraft(old=>accessDraftFor(nextManaged,old.id));
     setStatus(nextStatus);setManaged(nextManaged);setUpdated(new Date());setConflicted(false);
     setDraft(old=>!nextManaged||resetDraft||!old.dirty?savedDraft(nextManaged):old);
     if(!nextManaged){setManageMessage('');setCodes(null);}
@@ -102,13 +112,13 @@ export default function Admin() {
       const data=await api('/api/admin/management'+path,{method,body:payload,signal:ctrl.signal});
       if(!current(ctrl))return;
       if(data.revision!==payload.revision+1)throw Error('revision');
-      if(path==='/device'&&payload.action!=='revoke'&&!data.codes)throw Error('codes missing');
+      if(path==='/device'&&['add','rotate'].includes(payload.action)&&!data.codes)throw Error('codes missing');
       if(data.codes){
         if(!/^[a-f0-9]{64}$/.test(data.codes.activation)||!/^[a-f0-9]{64}$/.test(data.codes.doh))throw Error('codes');
         setCodes(data.codes);
       }
       setManageMessage('saved');
-      await snapshot(ctrl,{resetDraft:path==='/policy'});
+      await snapshot(ctrl,{resetDraft:path==='/policy',resetAccess:path==='/device'&&payload.id===accessDraft.id});
     }catch(error){
       if(current(ctrl)){
         if(error.status===401){clearPrivate();setMessage('sessionExpired');}
@@ -125,6 +135,19 @@ export default function Admin() {
   const stale=!!managed&&draft.revision!==managed.revision;
   const writeDisabled=busy||conflicted||!managed?.writeEnabled;
   const canSave=!writeDisabled&&!stale;
+  const accessStale=!!accessDraft.id && accessDraft.revision!==managed?.revision;
+  function selectAccess(id){setAccessDraft(accessDraftFor(managed,id));}
+  function editAccess(key,value){setAccessDraft(old=>({...old,[key]:value,...(key==='staticIp'&&!value.trim()?{staticExpiry:''}:{})}));}
+  function saveAccess(event){
+    event.preventDefault();
+    if(writeDisabled||accessStale||!accessDraft.id)return;
+    const min=Number(accessDraft.leaseMinutes),lease=min*60;
+    const ip=accessDraft.staticIp.trim(),until=accessDraft.staticExpiry?Math.floor(new Date(accessDraft.staticExpiry).getTime()/1000):0;
+    if(!Number.isInteger(lease)||lease<0||lease>86400||(!Number.isFinite(until))||(!ip&&until)){setManageMessage('accessInvalid');return;}
+    if(!window.confirm(t.confirmAccess))return;
+    if(ip&&!window.confirm(t.confirmStatic))return;
+    modify('/device','POST',{revision:accessDraft.revision,action:'access',id:accessDraft.id,access:{label:accessDraft.label,disabled:!!accessDraft.disabled,leaseSeconds:lease,staticIp:ip,staticUntil:until}});
+  }
   const allRules=['domains','directHosts'].flatMap(kind=>[...new Set(splitRules(draft[kind]))].map(value=>({kind,value})));
   const filteredRules=allRules.filter(r=>r.value.toLowerCase().includes(ruleSearch.trim().toLowerCase()));
   function addRule(event){
@@ -149,7 +172,7 @@ export default function Admin() {
       </section>:<div id="dashboard">
         <section className="toolbar"><div className="actions"><span id="version" className="badge" dir="ltr">{status.version}</span><span id="state" className="muted" role="status">{t.updated} {updated&&new Intl.DateTimeFormat(language,{timeStyle:'short'}).format(updated)}</span></div><div className="actions"><button id="refresh" type="button" className="button secondary" disabled={busy} onClick={refresh}>{busy?t.busy:t.refresh}</button><button id="logout" type="button" className="button secondary" onClick={logout}>{t.logout}</button></div></section>
         <Metrics status={status} t={t} language={language}/>
-        <Devices status={status} managed={managed} t={t} language={language} writeDisabled={writeDisabled} onSelect={id=>{setDeviceId(id);setDeviceAction('rotate');document.getElementById('deviceId')?.focus();}}/>
+        <Devices status={status} managed={managed} t={t} language={language} writeDisabled={writeDisabled} onSelect={id=>{setDeviceId(id);setDeviceAction('rotate');selectAccess(id);document.getElementById('access-label')?.focus();}}/>
         {managed&&<section className="panel management" id="management">
           <div className="section-heading"><div><p className="eyebrow">{t.revision} {num(managed.revision)}</p><h2>{t.manageTitle}</h2></div><span id="managedMode" className="badge">{t[managed.writeEnabled?'writeMode':'readOnly']}</span></div>
           <p id="manageMessage" role="status" className="muted">{manageMessage&&t[manageMessage]}{stale&&<span className="warn"> {t.stale}</span>}</p>
@@ -161,6 +184,24 @@ export default function Admin() {
             {[['activation',t.activationLabel,'activationCode'],['doh',t.dohLabel,'dohCode']].map(([key,label,id])=><div key={key}><div className="section-heading"><p>{label}</p><CopyButton value={codes[key]} label={t.copy} copied={t.copied} failed={t.copyFailed}/></div><pre id={id} dir="ltr">{codes[key]}</pre></div>)}
             <button type="button" className="button secondary" id="clearCodes" onClick={()=>setCodes(null)}>{t.clear}</button>
           </div>}
+          <section aria-labelledby="access-heading" className="rule-editor">
+            <h3 id="access-heading">{t.deviceAccess}</h3>
+            <p className="muted">{managed.roamingPersistent?t.persistentOn:t.persistentOff}</p>{status.roamingLastCheckpoint&&<p className="muted">{t.lastCheckpoint}: {new Date(status.roamingLastCheckpoint).toLocaleString(language)}</p>}
+            {Array.isArray(managed.access)?<form id="access-form" onSubmit={saveAccess}>
+              <label htmlFor="access-device">{t.selectDevice}</label>
+              <select id="access-device" value={accessDraft.id} onChange={e=>selectAccess(e.target.value)} disabled={busy}><option value="">{t.selectDevice}</option>{managed.devices.map(id=><option key={id} value={id}>{id}</option>)}</select>
+              {accessDraft.id&&<>
+                <label htmlFor="access-label">{t.deviceLabel}</label><input id="access-label" value={accessDraft.label} maxLength={96} onChange={e=>editAccess('label',e.target.value)} disabled={writeDisabled||accessStale}/>
+                <label className="check-label"><input id="access-disabled" type="checkbox" checked={accessDraft.disabled} onChange={e=>editAccess('disabled',e.target.checked)} disabled={writeDisabled||accessStale}/>{t.disableDevice}</label>
+                <label htmlFor="access-lease">{t.leaseMinutes} ({t.defaultLease}: {num((managed.defaultLeaseSeconds||21600)/60)})</label><input id="access-lease" type="number" min={0} max={1440} step={1} value={accessDraft.leaseMinutes} onChange={e=>editAccess('leaseMinutes',e.target.value)} disabled={writeDisabled||accessStale}/>
+                <label htmlFor="access-static-ip">{t.staticIP}</label><input id="access-static-ip" value={accessDraft.staticIp} onChange={e=>editAccess('staticIp',e.target.value)} dir="ltr" maxLength={15} autoComplete="off" disabled={writeDisabled||accessStale}/>
+                <p className="muted">{t.staticWarning}</p>
+                <label htmlFor="access-static-expiry">{t.staticExpiry}</label><input id="access-static-expiry" type="datetime-local" value={accessDraft.staticExpiry} onChange={e=>editAccess('staticExpiry',e.target.value)} disabled={writeDisabled||accessStale||!accessDraft.staticIp.trim()}/>
+                {accessStale&&<p className="warn">{t.stale}</p>}
+                <div className="actions"><button id="access-submit" className="button" disabled={writeDisabled||accessStale}>{t.saveAccess}</button><button type="button" className="button secondary" onClick={()=>selectAccess(accessDraft.id)} disabled={busy}>{t.resetRules}</button></div>
+              </>}
+            </form>:<p className="muted">{t.accessUnavailable}</p>}
+          </section>
           <section aria-labelledby="rules-heading" className="rule-editor">
             <h3 id="rules-heading">{t.policyEditor}</h3><p className="muted">{t.ruleEditorDetail}</p>
             <form onSubmit={addRule}><label htmlFor="rule-value">{t.ruleDomain}</label><div className="row"><input id="rule-value" value={ruleValue} onChange={e=>setRuleValue(e.target.value)} dir="ltr" maxLength={253} spellCheck={false} disabled={!canSave} required/><select aria-label={t.ruleAction} id="rule-type" value={ruleType} onChange={e=>setRuleType(e.target.value)} disabled={!canSave}><option value="domains">{t.relaySuffix}</option><option value="directHosts">{t.directExact}</option></select><button id="rule-add" className="button secondary" disabled={!canSave}>{t.addRule}</button></div></form>
