@@ -1,0 +1,42 @@
+name: Go quality
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Check formatting and module integrity
+        run: |
+          test -z "$(gofmt -l .)"
+          go mod verify
+      - name: Static analysis
+        run: go vet ./...
+      - name: Race tests and statement coverage
+        run: go test -race -count=1 -coverprofile=coverage.out ./...
+      - name: Require at least 65 percent aggregate statement coverage
+        run: |
+          set -eu
+          go tool cover -func=coverage.out > coverage-report.txt
+          coverage=$(awk '/^total:/ {gsub(/%/, "", $3); print $3}' coverage-report.txt)
+          printf 'Aggregate Go statement coverage: %s%% (minimum 65%%)\n' "$coverage"
+          printf '### Go quality\n\n- Aggregate statement coverage: **%s%%**\n- Minimum required: **65%%**\n' "$coverage" >> "$GITHUB_STEP_SUMMARY"
+          awk -v value="$coverage" 'BEGIN { if (value !~ /^[0-9]+([.][0-9]+)?$/ || value + 0 < 65) exit 1 }'
+      - name: Retain coverage report
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: go-coverage-report
+          path: |
+            coverage.out
+            coverage-report.txt
+          if-no-files-found: warn
+          retention-days: 7

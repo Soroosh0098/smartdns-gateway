@@ -1,11 +1,15 @@
 # SmartDNS Gateway
 
+[![Full CI](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush) [![Go quality and coverage gate](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/quality.yml/badge.svg?branch=main&event=push)](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/quality.yml?query=branch%3Amain+event%3Apush) [![Dependency security](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/security.yml/badge.svg?branch=main&event=push)](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/security.yml?query=branch%3Amain+event%3Apush)
+
 یک درگاه DNS خصوصی و سبک برای میزبانی شخصی با Go و Caddy. این نسخه در مرحله توسعه است و هنوز برای انتشار نهایی یا استفاده عمومی تأیید نشده است.
 
 - پشتیبانی از DNS معمولی، DoT و DoH
 - فعال‌سازی شبکه‌های متغیر بدون VPN، با محدودیت‌های NAT مشترک
 - فهرست دامنه قابل تنظیم و آزمون واقعی اتصال DNS
 - باینری مستقل Go و اجرای سبک داخل Docker
+
+نشان‌ها نتیجهٔ واقعی GitHub Actions روی شاخهٔ `main` را نشان می‌دهند: آزمون‌های کامل و بازیابی، تحلیل ایستای Go و آزمون Race با حداقل پوشش ۶۵٪ دستورات Go، و بررسی آسیب‌پذیری وابستگی‌ها. درصد واقعی پوشش در گزارش اجرای Go quality ثبت می‌شود. سبز بودن نشان‌ها به معنی گواهی امنیت یا نبود همهٔ خطاها نیست.
 
 برای نصب روی لینوکس به آدرس IPv4 عمومی، دامنه با رکورد A مستقیم و Docker Compose نیاز دارید. ابتدا طبق [راهنمای انگلیسی](README.md) کدهای جداگانه را تولید کنید، فایل تنظیمات را بررسی کنید، باینری را بیرون Docker بسازید و سپس سرویس را راه‌اندازی کنید. هیچ رمز واقعی یا فایل .env نباید در Git قرار بگیرد.
 

@@ -1,5 +1,7 @@
 # SmartDNS Gateway
 
+[![Full CI](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush) [![Go quality and coverage gate](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/quality.yml/badge.svg?branch=main&event=push)](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/quality.yml?query=branch%3Amain+event%3Apush) [![Dependency security](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/security.yml/badge.svg?branch=main&event=push)](https://github.com/Soroosh0098/smartdns-gateway/actions/workflows/security.yml?query=branch%3Amain+event%3Apush)
+
 [فارسی](README.fa.md) · [Third-party notices](NOTICE.md)
 
 A small self-hosted DNS gateway for private network access using Go and Caddy. Open-source development preview, not security-certified. See [security model](docs/security.md).
@@ -11,6 +13,10 @@ A small self-hosted DNS gateway for private network access using Go and Caddy. O
 - Optional bilingual dashboard with independent credentials, aggregate health, and explicitly opt-in configuration management.
 - Genuine resolver connection test, bounded request/connection resources, hot reload of domain rules.
 - Static Go binary; build outside Docker. No database or compiler in the runtime image.
+
+## Automated quality checks
+
+The badges report the latest push to `main` and link to the underlying GitHub Actions results. Full CI runs backend and browser regression tests, validates multi-architecture packages, and rehearses rollback. Go quality checks formatting, module integrity, static analysis (`go vet`), race tests and a minimum **65% aggregate Go statement coverage**; the workflow summary and artifact contain the measured percentage. Dependency security runs `govulncheck` and an npm production dependency audit that fails on high or critical findings. A passing badge is evidence of those checks, not a security certification or proof of defect-free code.
 
 ## Quick start (Linux, public IPv4)
 
