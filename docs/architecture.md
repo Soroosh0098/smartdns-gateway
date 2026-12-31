@@ -26,3 +26,4 @@ A status-page probe issues a short-lived random token, asks the browser to resol
 - main.go: listeners, signal handling, and CLI entry points.
 
 This first implementation keeps one Go package and one binary, split by responsibility; independent packages are a later refactor if test boundaries justify them. No database or build toolchain is installed inside the runtime image.
+Exact direct-host exceptions are checked before suffix selection for both DNS rewriting and SNI relay. The selected and direct catalogs reload atomically together. This avoids shared-IP HTTP/2 coalescing for directly reachable hosts; it does not inspect encrypted HTTP authority or change TLS.

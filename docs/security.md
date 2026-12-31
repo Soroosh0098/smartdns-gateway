@@ -14,3 +14,5 @@ Disclosure: use a private GitHub vulnerability report after repository security 
 
 ## Optional administration
 The read-only status endpoint is disabled unless a separate nonzero ADMIN_SHA256 is configured. The portal uses Bearer authentication over HTTPS, never an admin code in a URL, cookie or browser persistent storage. Admin digests cannot equal legacy or device digests (including on reload). The status view contains aggregate counts and operator-assigned device IDs only, no addresses, queried names, secrets or hashes; it cannot mutate catalogs. Treat machine-local access as trusted and never enable raw authorization logging.
+
+Exact direct-host rules override suffix relay selection, including stale forced SNI requests to the relay. They are operator-controlled; the DNS path returns ordinary upstream answers, not hardcoded IPs. HTTP/2 cross-origin reuse on a shared gateway IP remains an architectural limitation when all overlapping origins require relay access. Existing client connections may need to be reopened after a policy change.

@@ -32,6 +32,7 @@ type service struct {
 	apiWindow                                                      time.Time
 	apiCount                                                       int
 	domains                                                        []string
+	directHosts                                                    map[string]bool
 	domainMu                                                       sync.RWMutex
 	bootstrapWindow                                                time.Time
 	bootstrapCount                                                 int

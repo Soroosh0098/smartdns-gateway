@@ -16,3 +16,4 @@ examples/domains.local.txt
 config/devices*.json
 config/.smartdns-device-*
 config/devices*.json.lock
+config/direct-hosts.local.txt

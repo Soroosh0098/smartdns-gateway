@@ -17,6 +17,8 @@ type config struct {
 	adminHash               [32]byte
 	leaseTTL                time.Duration
 	domainsPath             string
+	directHostsPath         string
+	directHosts             map[string]bool
 	devicesPath             string
 	devices                 map[string]deviceCredential
 	upstreams               []upstreamConfig
@@ -96,6 +98,15 @@ func loadConfig(get func(string) string) (config, error) {
 	c.domainsPath = get("DOMAINS_PATH")
 	if c.domainsPath == "" {
 		c.domainsPath = "/app/domains.txt"
+	}
+	c.directHostsPath = get("DIRECT_HOSTS_PATH")
+	directRaw, e := readDirectRaw(c.directHostsPath)
+	if e != nil {
+		return c, errors.New("direct-host catalog unreadable")
+	}
+	c.directHosts, err = parseDirectHosts(directRaw, c.domain)
+	if err != nil {
+		return c, err
 	}
 	c.upstreams, err = parseUpstreams(get("UPSTREAMS"), c.ip)
 	if err != nil {

@@ -9,6 +9,7 @@ services:
     env_file: .env
     environment:
       DOMAINS_PATH: /app/config/domains.txt
+      DIRECT_HOSTS_PATH: ${DIRECT_HOSTS_PATH:-/app/config/direct-hosts.txt}
     volumes:
       - caddy-data:/certs:ro
       - ./config:/app/config:ro

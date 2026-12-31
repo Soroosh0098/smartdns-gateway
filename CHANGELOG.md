@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (0.2.0 development)
+## Unreleased (0.2.1 development)
+
+- Exact direct-host routing exceptions overriding selected suffixes in DNS and SNI policy; atomic reload and bounded validation. Addresses shared-IP HTTP/2 cross-origin reuse for directly reachable hosts.
+
+## 0.2.0 development
 
 - Optional per-device activation/DoH tokens, operator-only management CLI, atomic live revocation and roaming grants.
 - Configurable authenticated DoT upstreams, explicit plaintext-only mode, no silent fallback and bounded TTL-aware LRU DNS cache.

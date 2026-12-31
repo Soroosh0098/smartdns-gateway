@@ -10,7 +10,7 @@ import (
 )
 
 func makeService(cfg config, domains []string) *service {
-	return &service{ip: cfg.ip, hash: cfg.activationHash, dohHash: cfg.dohHash, domain: cfg.domain, leaseTTL: cfg.leaseTTL, domains: append([]string(nil), domains...), leases: make(map[netip.Addr]*lease), probes: make(map[string]probe), dnsSlots: make(chan struct{}, 64), proxySlots: make(chan struct{}, 128), devices: maps.Clone(cfg.devices), relayConns: make(map[netip.Addr]map[net.Conn]struct{}), upstreams: cfg.upstreams, cache: newDNSCache(cfg.cacheSize, cfg.cacheTTL), adminHash: cfg.adminHash, started: time.Now()}
+	return &service{ip: cfg.ip, hash: cfg.activationHash, dohHash: cfg.dohHash, domain: cfg.domain, leaseTTL: cfg.leaseTTL, domains: append([]string(nil), domains...), directHosts: maps.Clone(cfg.directHosts), leases: make(map[netip.Addr]*lease), probes: make(map[string]probe), dnsSlots: make(chan struct{}, 64), proxySlots: make(chan struct{}, 128), devices: maps.Clone(cfg.devices), relayConns: make(map[netip.Addr]map[net.Conn]struct{}), upstreams: cfg.upstreams, cache: newDNSCache(cfg.cacheSize, cfg.cacheTTL), adminHash: cfg.adminHash, started: time.Now()}
 }
 func parseDomains(raw []byte, domain string) ([]string, error) {
 	if len(raw) > 256*1024 {
@@ -45,5 +45,23 @@ func (s *service) reload(raw []byte) error {
 	s.domains = domains
 	s.domainMu.Unlock()
 	appLog.Printf("domain catalog updated: %d suffixes (leases preserved)", len(domains))
+	return nil
+}
+
+// Relay policy reload is all-or-nothing for both catalogs. Existing leases remain intact.
+func (s *service) reloadPolicy(raw, directRaw []byte) error {
+	domains, e := parseDomains(raw, s.domain)
+	if e != nil {
+		return e
+	}
+	direct, e := parseDirectHosts(directRaw, s.domain)
+	if e != nil {
+		return e
+	}
+	s.domainMu.Lock()
+	s.domains = domains
+	s.directHosts = direct
+	s.domainMu.Unlock()
+	appLog.Printf("domain policy updated: %d suffixes, %d exact direct hosts (leases preserved)", len(domains), len(direct))
 	return nil
 }

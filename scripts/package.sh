@@ -13,6 +13,7 @@ cp scripts/init.sh "$tmp/scripts/"
 cp docs/security.md docs/architecture.md docs/verification.md "$tmp/docs/"
 cp -R third_party "$tmp/"
 printf '# Empty policy by default. Add operator-approved domains.\n' > "$tmp/config/domains.txt"
+printf '# Empty direct-host policy by default.\n' > "$tmp/config/direct-hosts.txt"
 mkdir -p bin/releases
 archive="bin/releases/smartdns-gateway-dev-linux-$arch.tar.gz"
 tar -czf "$archive" -C "$tmp" .

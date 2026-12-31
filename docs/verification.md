@@ -15,3 +15,9 @@ This is scoped verification, not a penetration test or a guarantee of security. 
 Development package smoke: device-mode initialization, actual packaged Linux amd64 executable version, add/list/revoke, and check-config passed. Both architecture archives include root Apache-2.0 and third-party notices, admin assets, explicit empty policy, and checksum files.
 
 External TLS upstream connectivity was not verified from the isolated cloud network; local certificate-verified TLS fixtures passed. The dashboard API and JavaScript syntax passed, but the available browser could not reach the local preview, so visual browser rendering remains unverified.
+
+## Exact-host direct policy (0.2.1 development)
+
+- Reproduced the architectural failure using a verified HTTP/2 TLS connection first routed to GitHub raw content, then reused for a different origin covered by the same certificate. The second website request produced Fastly 500 instead of a fresh SNI route. This is connection coalescing, not proof of a DNS poisoning event or a server-account problem.
+- Added exact direct-host precedence to both DNS rewriting and SNI selection. Positive tests exercise forwarded DNS for the exact exception and synthetic A records for other selected hosts. Invalid or oversized direct lists cannot partially change the active policy. Linux race tests, vet and govulncheck passed (68.6% coverage in the Linux test profile).
+- A direct exception requires the host to be reachable directly. It does not solve all shared-IP coalescing cases, and it does not change or intercept encrypted TLS streams. Existing browser connections can require reopening after a policy update.

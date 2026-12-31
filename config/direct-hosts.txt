@@ -1,0 +1,4 @@
+# Exact hostnames to resolve normally, overriding relay suffixes.
+# Empty by default. Use only hosts reachable directly on your network.
+# github.com
+# www.github.com

@@ -18,7 +18,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-const version = "0.2.0-dev"
+const version = "0.2.1-dev"
 
 var appLog = log.New(os.Stderr, "smartdns: ", log.LstdFlags)
 
@@ -64,10 +64,15 @@ func run() error {
 
 			raw, e := os.ReadFile(cfg.domainsPath)
 			if e == nil {
-				e = s.reload(raw)
+				directRaw, readErr := readDirectRaw(cfg.directHostsPath)
+				if readErr != nil {
+					e = readErr
+				} else {
+					e = s.reloadPolicy(raw, directRaw)
+				}
 			}
 			if e != nil {
-				appLog.Print("domain catalog reload rejected; previous configuration retained")
+				appLog.Print("domain policy reload rejected; previous configuration retained")
 			}
 		}
 	}()

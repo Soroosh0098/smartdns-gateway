@@ -5,7 +5,7 @@
 A small self-hosted DNS gateway for private network access using Go and Caddy. Open-source development preview, not security-certified. See [security model](docs/security.md).
 
 - DNS over UDP/TCP, TLS (DoT) and HTTPS (DoH)
-- Explicit, operator-controlled DNS policy; optional selective TLS passthrough (no TLS interception).
+- Explicit, operator-controlled DNS policy, exact direct-host exceptions and optional selective TLS passthrough (no TLS interception).
 - Roaming IP leases, optional per-device activation/DoH credentials and revocation.
 - Bounded positive/negative DNS caching and authenticated DNS-over-TLS upstreams.
 - Optional bilingual, read-only administration dashboard with an independent credential and aggregate metrics.
@@ -78,6 +78,10 @@ The dashboard shows active managed-device grants, active networks/relay counts, 
 
 ## Policy and maintenance
 
+Use `config/direct-hosts.txt` for **exact hostnames** that must resolve normally even if a selected suffix includes them. An example for networks that can reach GitHub directly is `github.com` and `www.github.com` (one line each). `raw.githubusercontent.com` and other selected hosts remain routed. You may instead use an ignored `config/direct-hosts.local.txt` with `DIRECT_HOSTS_PATH=/app/config/direct-hosts.local.txt`. No wildcard or suffix matching is used. Change the catalogs and signal SIGHUP; both are validated before the routing policy is replaced. Invalid configuration preserves the previous policy. Existing leases remain intact.
+
+Why: HTTP/2 clients can reuse a TLS connection for different origins when their DNS destinations and certificate authorities overlap. Sending unrelated origins to one SNI-based gateway address can cause the second origin to reach the first origin's backend. A direct exception prevents that common-IP case for a reachable site without intercepting TLS. It is not a universal fix when direct access is unavailable; use separate routing addresses for overlapping origin groups or a compatible explicit proxy. See [RFC 9113 §9.1.1](https://www.rfc-editor.org/rfc/rfc9113.html#section-9.1.1).
+
 Edit `config/domains.txt` with one exact suffix per line (comments with #). The default catalog is empty so no destination is forwarded by default. A selected A query returns the gateway IPv4; AAAA/HTTPS/SVCB return no records. This is a deliberate local policy, not a DNSSEC-authenticated answer. Other requests use the configured upstream DNS. Default upstreams use authenticated DNS-over-TLS; explicit plaintext configuration is supported without silent downgrade. Use a DNS-only A record for the portal. The gateway is not a full VPN, does not relay QUIC or arbitrary traffic, and cannot guarantee service or account availability. Observe applicable laws and service policies.
 
 Validate changed config before signaling a reload with `docker compose kill -s HUP resolver`. The directory mount permits atomic file replacement; malformed lists retain the last valid configuration. Reload retains active leases; restart clears them. To rotate credentials, regenerate *separately*, coordinate clients, update hashes and recreate resolver, not the database (none). Retain previous images and protected config for rollback.
@@ -94,7 +98,7 @@ go vet ./...
 go test -race ./...  # supported host C compiler required
 ```
 
-Status: v0.2 development preview. A stable release still requires full external integration testing and independent security review. See [roadmap](docs/roadmap.md).
+Status: v0.2.1 development preview. A stable release still requires full external integration testing and independent security review. See [roadmap](docs/roadmap.md).
 
 ## License
 
