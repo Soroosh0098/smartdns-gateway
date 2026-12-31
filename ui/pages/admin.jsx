@@ -51,7 +51,7 @@ export default function Admin() {
   const [accessDraft,setAccessDraft]=useState(emptyAccess);
   const [ruleType,setRuleType]=useState('domains'),[ruleValue,setRuleValue]=useState(''),[ruleSearch,setRuleSearch]=useState(''),[ruleFeedback,setRuleFeedback]=useState('');
   const [previewHost,setPreviewHost]=useState(''),[preview,setPreview]=useState(null),[previewMessage,setPreviewMessage]=useState(''),[historyRevision,setHistoryRevision]=useState('');
-  useEffect(()=>{setPreview(null);setPreviewMessage('');},[draft.revision,draft.domains,draft.directHosts,draft.relayHosts,draft.directSuffixes,draft.denyHosts,draft.denySuffixes,previewHost]);
+  useEffect(()=>{setPreview(null);setPreviewMessage('');},[managed?.revision,draft.revision,draft.domains,draft.directHosts,draft.relayHosts,draft.directSuffixes,draft.denyHosts,draft.denySuffixes,previewHost]);
   const clearPrivate = useCallback(() => {
     operation.current?.abort(); operation.current = null;
     setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setBusy(false); setConflicted(false);
@@ -251,12 +251,12 @@ export default function Admin() {
           </form>
           <section className="rule-editor" aria-labelledby="preview-title">
             <h3 id="preview-title">{t.previewTitle}</h3><p className="muted">{t.previewDetail}</p>
-            <form id="preview-form" onSubmit={inspectPolicy}><label htmlFor="preview-host">{t.ruleDomain}</label><div className="row"><input id="preview-host" dir="ltr" maxLength={253} spellCheck={false} required value={previewHost} onChange={e=>setPreviewHost(e.target.value)}/><button id="preview-submit" className="button secondary" disabled={busy||stale}>{t.previewButton}</button></div></form>
+            <form id="preview-form" onSubmit={inspectPolicy}><label htmlFor="preview-host">{t.ruleDomain}</label><div className="row"><input id="preview-host" dir="ltr" disabled={busy} maxLength={253} spellCheck={false} required value={previewHost} onChange={e=>setPreviewHost(e.target.value)}/><button id="preview-submit" className="button secondary" disabled={busy||stale}>{t.previewButton}</button></div></form>
             <p className="muted" role="status">{previewMessage&&t[previewMessage]}</p>
             {preview&&<div className="endpoint-grid" id="preview-result">{[['current',t.currentPolicy],['draft',t.draftPolicy]].map(([key,label])=><article className="panel" key={key}><p className="eyebrow">{label}</p><h3 id={'decision-'+key}>{decisionLabel(preview[key])}</h3><p>{winningRule(preview[key])}</p>{preview[key].match&&<p dir="ltr" className="muted">{preview[key].match}</p>}</article>)}</div>}
           </section>
           <section className="rule-editor" aria-labelledby="history-title"><h3 id="history-title">{t.historyTitle}</h3><p className="muted">{t.historyDetail}</p>
-            {(managed.policyHistory||[]).length?<div className="row"><select id="history-revision" aria-label={t.historyTitle} value={historyRevision} onChange={e=>setHistoryRevision(e.target.value)}><option value="">{t.pickRevision}</option>{[...managed.policyHistory].reverse().map(h=><option key={h.revision} value={h.revision}>#{h.revision} · {new Date(h.at).toLocaleString(language)} · {num(h.ruleCount)}</option>)}</select><button type="button" id="history-load" className="button secondary" disabled={writeDisabled||!historyRevision} onClick={loadHistory}>{t.loadHistory}</button></div>:<p className="muted">{t.noHistory}</p>}
+            {(managed.policyHistory||[]).length?<div className="row"><select id="history-revision" disabled={busy} aria-label={t.historyTitle} value={historyRevision} onChange={e=>setHistoryRevision(e.target.value)}><option value="">{t.pickRevision}</option>{[...managed.policyHistory].reverse().map(h=><option key={h.revision} value={h.revision}>#{h.revision} · {new Date(h.at).toLocaleString(language)} · {num(h.ruleCount)}</option>)}</select><button type="button" id="history-load" className="button secondary" disabled={writeDisabled||!historyRevision} onClick={loadHistory}>{t.loadHistory}</button></div>:<p className="muted">{t.noHistory}</p>}
           </section>
           <h3>{t.auditTitle}</h3><p className="muted">{t.auditDetail}</p>
           <ol id="auditEntries" className="audit">{[...managed.audit].reverse().map(event=><li key={event.revision}><span className="audit-revision" dir="ltr">#{event.revision}</span><span>{new Date(event.at).toLocaleString(language)}</span><strong>{t[event.action]||event.action}</strong>{event.deviceId&&<span dir="ltr">{event.deviceId}</span>}</li>)}</ol>
