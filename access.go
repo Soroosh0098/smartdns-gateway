@@ -24,6 +24,7 @@ type lease struct {
 	grants map[string]time.Time
 }
 type service struct {
+	management                                                     *management
 	ip                                                             netip.Addr
 	hash                                                           [32]byte
 	dohHash                                                        [32]byte
@@ -206,6 +207,10 @@ func (s *service) replaceDevices(next map[string]deviceCredential) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.replaceDevicesLocked(next)
+	return true
+}
+func (s *service) replaceDevicesLocked(next map[string]deviceCredential) {
 	now := time.Now()
 	for ip, l := range s.leases {
 		for id := range l.grants {
@@ -217,7 +222,6 @@ func (s *service) replaceDevices(next map[string]deviceCredential) bool {
 		s.refreshLeaseLocked(ip, l, now)
 	}
 	s.devices = maps.Clone(next)
-	return true
 }
 func (s *service) registerRelay(conn net.Conn) bool {
 	ip := addrIP(conn.RemoteAddr())

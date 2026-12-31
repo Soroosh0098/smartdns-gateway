@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -99,14 +98,7 @@ func (s *service) adminStatus(now time.Time) adminStatus {
 	return x
 }
 func (s *service) adminAPI(w http.ResponseWriter, r *http.Request) {
-	if s.adminHash == ([32]byte{}) {
-		http.NotFound(w, r)
-		return
-	}
-	code, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || !matchToken(code, s.adminHash) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="SmartDNS administration"`)
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	if !s.adminAuthorized(w, r) {
 		return
 	}
 	jsonReply(w, http.StatusOK, s.adminStatus(time.Now()))

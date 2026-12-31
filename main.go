@@ -18,9 +18,20 @@ import (
 	"github.com/miekg/dns"
 )
 
-const version = "0.2.1-dev"
+const version = "0.3.0-dev"
 
 var appLog = log.New(os.Stderr, "smartdns: ", log.LstdFlags)
+
+func configuredDomains(cfg config) ([]string, error) {
+	if cfg.management != nil {
+		return cfg.management.state.Domains, nil
+	}
+	raw, e := os.ReadFile(cfg.domainsPath)
+	if e != nil {
+		return nil, errors.New("domain catalog unreadable")
+	}
+	return parseDomains(raw, cfg.domain)
+}
 
 func run() error {
 	cfg, e := loadConfig(os.Getenv)
@@ -28,11 +39,7 @@ func run() error {
 		return e
 	}
 	ip := cfg.ip
-	raw, e := os.ReadFile(cfg.domainsPath)
-	if e != nil {
-		return errors.New("domain catalog unreadable")
-	}
-	domains, e := parseDomains(raw, cfg.domain)
+	domains, e := configuredDomains(cfg)
 	if e != nil {
 		return e
 	}
@@ -48,6 +55,10 @@ func run() error {
 			case <-done:
 				return
 			case <-hup:
+			}
+			if cfg.management != nil {
+				appLog.Print("managed policy is updated through management API; reload ignored")
+				continue
 			}
 			if cfg.devicesPath != "" {
 				next, e := readDevices(cfg.devicesPath)
@@ -137,6 +148,11 @@ func main() {
 				appLog.Fatal(err)
 			}
 			return
+		case "management-init":
+			if err := managementInitCLI(os.Args[2:], os.Stdout); err != nil {
+				appLog.Fatal(err)
+			}
+			return
 		case "admin-token":
 			if len(os.Args) != 2 {
 				appLog.Fatal("usage: admin-token")
@@ -151,11 +167,7 @@ func main() {
 		case "check-config":
 			cfg, err := loadConfig(os.Getenv)
 			if err == nil {
-				var raw []byte
-				raw, err = os.ReadFile(cfg.domainsPath)
-				if err == nil {
-					_, err = parseDomains(raw, cfg.domain)
-				}
+				_, err = configuredDomains(cfg)
 			}
 			if err != nil {
 				appLog.Fatal("configuration invalid")
@@ -163,7 +175,7 @@ func main() {
 			fmt.Println("configuration valid")
 			return
 		default:
-			appLog.Fatal("usage: smartdns-gateway [version|check-config|device-add|device-revoke|device-list|admin-token]")
+			appLog.Fatal("usage: smartdns-gateway [version|check-config|device-add|device-revoke|device-list|admin-token|management-init]")
 		}
 	}
 	if e := run(); e != nil {

@@ -34,6 +34,8 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.URL.Path == "/api/admin/management" || r.URL.Path == "/api/admin/management/device" || r.URL.Path == "/api/admin/management/policy":
+		s.managementAPI(w, r)
 	case r.Method == "GET" && r.URL.Path == "/api/admin/status":
 		s.adminAPI(w, r)
 	case r.Method == "GET" && r.URL.Path == "/api/config":

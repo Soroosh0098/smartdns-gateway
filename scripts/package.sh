@@ -7,10 +7,10 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT HUP INT TERM
 mkdir -p "$tmp/bin" "$tmp/config" "$tmp/site" "$tmp/scripts" "$tmp/docs"
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "$tmp/bin/smartdns-gateway-linux" .
-cp Dockerfile compose.yaml Caddyfile .dockerignore .env.example README.md README.fa.md LICENSE NOTICE.md SECURITY.md "$tmp/"
+cp Dockerfile compose.yaml compose.management.yaml Caddyfile .dockerignore .env.example README.md README.fa.md LICENSE NOTICE.md SECURITY.md "$tmp/"
 cp site/index.html site/app.js site/style.css site/admin.html site/admin.js site/admin.css "$tmp/site/"
 cp scripts/init.sh "$tmp/scripts/"
-cp docs/security.md docs/architecture.md docs/verification.md "$tmp/docs/"
+cp docs/security.md docs/architecture.md docs/verification.md docs/management.md "$tmp/docs/"
 cp -R third_party "$tmp/"
 printf '# Empty policy by default. Add operator-approved domains.\n' > "$tmp/config/domains.txt"
 printf '# Empty direct-host policy by default.\n' > "$tmp/config/direct-hosts.txt"

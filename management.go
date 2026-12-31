@@ -1,0 +1,397 @@
+package main
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+const maxManagedBytes = 512 * 1024
+const maxRevision = 1<<53 - 1
+const maxAudit = 200
+
+type auditEvent struct {
+	Revision uint64    `json:"revision"`
+	At       time.Time `json:"at"`
+	Action   string    `json:"action"`
+	DeviceID string    `json:"deviceId,omitempty"`
+}
+type managedState struct {
+	Schema      int           `json:"schema"`
+	Revision    uint64        `json:"revision"`
+	Domains     []string      `json:"domains"`
+	DirectHosts []string      `json:"directHosts"`
+	Devices     []deviceEntry `json:"devices"`
+	Audit       []auditEvent  `json:"audit"`
+}
+type management struct {
+	mu     sync.Mutex
+	path   string
+	writes bool
+	state  managedState
+	window time.Time
+	count  int
+}
+type preparedState struct {
+	state   managedState
+	devices map[string]deviceCredential
+	direct  map[string]bool
+}
+
+func decodeStrict(r io.Reader, dst any) error {
+	d := json.NewDecoder(r)
+	d.DisallowUnknownFields()
+	if e := d.Decode(dst); e != nil {
+		return e
+	}
+	var extra any
+	if d.Decode(&extra) != io.EOF {
+		return errors.New("trailing JSON")
+	}
+	return nil
+}
+
+func prepareManaged(st managedState, portal string, admin [32]byte) (preparedState, error) {
+	var p preparedState
+	if st.Schema != 1 || st.Revision < 1 || st.Revision > maxRevision || st.Domains == nil || st.DirectHosts == nil || st.Devices == nil || st.Audit == nil || len(st.Audit) > maxAudit || len(st.Audit) == 0 {
+		return p, errors.New("invalid managed state")
+	}
+	normalize := func(list []string) ([]string, error) {
+		if len(list) > 2048 {
+			return nil, errors.New("too many rules")
+		}
+		out := make([]string, 0, len(list))
+		for _, v := range list {
+			v = canonical(strings.TrimSpace(v))
+			if !validHostname(v) || publicSuffix(v) || v == portal || strings.HasSuffix(v, "."+portal) || strings.HasSuffix(portal, "."+v) {
+				return nil, errors.New("invalid policy hostname")
+			}
+			out = append(out, v)
+		}
+		slices.Sort(out)
+		return slices.Compact(out), nil
+	}
+	var e error
+	if st.Domains, e = normalize(st.Domains); e != nil {
+		return p, e
+	}
+	if st.DirectHosts, e = normalize(st.DirectHosts); e != nil {
+		return p, e
+	}
+	if _, e = parseDomains([]byte(strings.Join(st.Domains, "\n")), portal); e != nil {
+		return p, e
+	}
+	direct, e := parseDirectHosts([]byte(strings.Join(st.DirectHosts, "\n")), portal)
+	if e != nil {
+		return p, e
+	}
+	if len(st.Devices) > maxDevices {
+		return p, errors.New("too many devices")
+	}
+	data, e := json.Marshal(deviceFile{st.Devices})
+	if e != nil {
+		return p, e
+	}
+	devices, e := parseDevices(bytes.NewReader(data))
+	if e != nil {
+		return p, e
+	}
+	if adminConflicts(admin, devices) {
+		return p, errors.New("conflicting administrator credential")
+	}
+	slices.SortFunc(st.Devices, func(a, b deviceEntry) int { return strings.Compare(a.ID, b.ID) })
+	var last uint64
+	for _, a := range st.Audit {
+		if a.Revision <= last || a.Revision > st.Revision || a.At.IsZero() {
+			return p, errors.New("invalid audit")
+		}
+		switch a.Action {
+		case "initialize", "policy":
+			if a.DeviceID != "" {
+				return p, errors.New("invalid audit device")
+			}
+		case "add", "rotate", "revoke":
+			if !validDeviceID(a.DeviceID) {
+				return p, errors.New("invalid audit device")
+			}
+		default:
+			return p, errors.New("invalid audit action")
+		}
+		last = a.Revision
+	}
+	if last != st.Revision {
+		return p, errors.New("invalid audit revision")
+	}
+	p = preparedState{st, devices, direct}
+	return p, nil
+}
+func readManaged(path string, portal string, admin [32]byte) (preparedState, error) {
+	var p preparedState
+	info, e := os.Lstat(path)
+	if e != nil {
+		return p, e
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxManagedBytes || info.Mode().Perm()&0077 != 0 {
+		return p, errors.New("managed file must be regular and private")
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		return p, e
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, maxManagedBytes+1))
+	if e != nil || len(b) > maxManagedBytes {
+		return p, errors.New("managed state unreadable")
+	}
+	var st managedState
+	if e = decodeStrict(bytes.NewReader(b), &st); e != nil {
+		return p, e
+	}
+	return prepareManaged(st, portal, admin)
+}
+func writeManaged(path string, st managedState, initialize bool) error {
+	b, e := json.MarshalIndent(st, "", "  ")
+	if e != nil {
+		return e
+	}
+	if len(b)+1 > maxManagedBytes {
+		return errors.New("managed state too large")
+	}
+	dir := filepath.Dir(path)
+	f, e := os.CreateTemp(dir, ".smartdns-managed-*")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if _, e = f.Write(append(b, '\n')); e != nil {
+		return e
+	}
+	if e = f.Sync(); e != nil {
+		return e
+	}
+	if e = f.Close(); e != nil {
+		return e
+	}
+	if initialize {
+		// Link is atomic and refuses to replace an existing state file.
+		e = os.Link(f.Name(), path)
+	} else {
+		e = os.Rename(f.Name(), path)
+	}
+	if e != nil {
+		return e
+	}
+	// The rename/link has committed. A directory sync warning must not roll runtime back.
+	d, e := os.Open(dir)
+	if e == nil {
+		e = d.Sync()
+		_ = d.Close()
+	}
+	if e != nil {
+		appLog.Print("managed state committed; directory sync unavailable")
+	}
+	return nil
+}
+func initializeManaged(path string) error {
+	st := managedState{Schema: 1, Revision: 1, Domains: []string{}, DirectHosts: []string{}, Devices: []deviceEntry{}, Audit: []auditEvent{{Revision: 1, At: time.Now().UTC(), Action: "initialize"}}}
+	return writeManaged(path, st, true)
+}
+
+func (s *service) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
+	if s.adminHash == ([32]byte{}) {
+		http.NotFound(w, r)
+		return false
+	}
+	code, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || !matchToken(code, s.adminHash) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="SmartDNS administration"`)
+		http.Error(w, "unauthorized", 401)
+		return false
+	}
+	return true
+}
+
+type managementRequest struct {
+	Revision    uint64   `json:"revision"`
+	Action      string   `json:"action,omitempty"`
+	ID          string   `json:"id,omitempty"`
+	Domains     []string `json:"domains,omitempty"`
+	DirectHosts []string `json:"directHosts,omitempty"`
+}
+type generatedCodes struct {
+	Activation string `json:"activation"`
+	DoH        string `json:"doh"`
+}
+type managementResponse struct {
+	Revision uint64          `json:"revision"`
+	Codes    *generatedCodes `json:"codes,omitempty"`
+}
+
+func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
+	if !s.adminAuthorized(w, r) {
+		return
+	}
+	m := s.management
+	if m == nil {
+		http.NotFound(w, r)
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r.Method == "GET" && r.URL.Path == "/api/admin/management" {
+		ids := make([]string, 0, len(m.state.Devices))
+		for _, d := range m.state.Devices {
+			ids = append(ids, d.ID)
+		}
+		jsonReply(w, 200, map[string]any{"revision": m.state.Revision, "writeEnabled": m.writes, "domains": m.state.Domains, "directHosts": m.state.DirectHosts, "devices": ids, "audit": m.state.Audit})
+		return
+	}
+	device := r.Method == "POST" && r.URL.Path == "/api/admin/management/device"
+	policy := r.Method == "PUT" && r.URL.Path == "/api/admin/management/policy"
+	if !device && !policy {
+		http.Error(w, "method not allowed", 405)
+		return
+	}
+	if !m.writes {
+		http.Error(w, "management writes disabled", 403)
+		return
+	}
+	if r.Header.Get("Content-Type") != "application/json" {
+		http.Error(w, "JSON required", 415)
+		return
+	}
+	now := time.Now()
+	if now.Sub(m.window) >= time.Minute {
+		m.window = now
+		m.count = 0
+	}
+	if m.count >= 20 {
+		http.Error(w, "rate limit", 429)
+		return
+	}
+	m.count++
+	var req managementRequest
+	if e := decodeStrict(http.MaxBytesReader(w, r.Body, maxManagedBytes), &req); e != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	if req.Revision != m.state.Revision || req.Revision >= maxRevision {
+		http.Error(w, "revision conflict; refresh", 409)
+		return
+	}
+	next := m.state
+	next.Domains = slices.Clone(next.Domains)
+	next.DirectHosts = slices.Clone(next.DirectHosts)
+	next.Devices = slices.Clone(next.Devices)
+	next.Audit = slices.Clone(next.Audit)
+	event := auditEvent{Revision: next.Revision + 1, At: now.UTC()}
+	var codes *generatedCodes
+	if device {
+		if !validDeviceID(req.ID) || req.Domains != nil || req.DirectHosts != nil {
+			http.Error(w, "invalid device request", 400)
+			return
+		}
+		pos := slices.IndexFunc(next.Devices, func(d deviceEntry) bool { return d.ID == req.ID })
+		event.Action = req.Action
+		event.DeviceID = req.ID
+		switch req.Action {
+		case "add", "rotate":
+			if (req.Action == "add" && (pos >= 0 || len(next.Devices) >= maxDevices)) || (req.Action == "rotate" && pos < 0) {
+				http.Error(w, "device conflict", 409)
+				return
+			}
+			ac, a, e := freshDeviceCode()
+			if e != nil {
+				http.Error(w, "credential generation failed", 503)
+				return
+			}
+			dc, d, e := freshDeviceCode()
+			if e != nil {
+				http.Error(w, "credential generation failed", 503)
+				return
+			}
+			entry := deviceEntry{req.ID, hex.EncodeToString(a[:]), hex.EncodeToString(d[:])}
+			if pos < 0 {
+				next.Devices = append(next.Devices, entry)
+			} else {
+				next.Devices[pos] = entry
+			}
+			codes = &generatedCodes{ac, dc}
+		case "revoke":
+			if pos < 0 {
+				http.Error(w, "device conflict", 409)
+				return
+			}
+			next.Devices = slices.Delete(next.Devices, pos, pos+1)
+		default:
+			http.Error(w, "invalid action", 400)
+			return
+		}
+	} else {
+		if req.ID != "" || req.Action != "" || req.Domains == nil || req.DirectHosts == nil {
+			http.Error(w, "both rule arrays required", 400)
+			return
+		}
+		next.Domains = req.Domains
+		next.DirectHosts = req.DirectHosts
+		event.Action = "policy"
+	}
+	next.Revision++
+	next.Audit = append(next.Audit, event)
+	if len(next.Audit) > maxAudit {
+		next.Audit = next.Audit[len(next.Audit)-maxAudit:]
+	}
+	prepared, e := prepareManaged(next, s.domain, s.adminHash)
+	if e != nil {
+		http.Error(w, "invalid management configuration", 400)
+		return
+	}
+	lock, e := os.OpenFile(m.path+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if e != nil {
+		http.Error(w, "state locked or not writable", 409)
+		return
+	}
+	_ = lock.Close()
+	defer os.Remove(m.path + ".lock")
+	current, e := readManaged(m.path, s.domain, s.adminHash)
+	if e != nil || !reflect.DeepEqual(current.state, m.state) {
+		http.Error(w, "state changed on disk; restart or investigate", 409)
+		return
+	}
+	if e = writeManaged(m.path, prepared.state, false); e != nil {
+		http.Error(w, "could not save state", 503)
+		return
+	}
+	s.domainMu.Lock()
+	s.mu.Lock()
+	s.domains = prepared.state.Domains
+	s.directHosts = prepared.direct
+	s.replaceDevicesLocked(prepared.devices)
+	m.state = prepared.state
+	s.mu.Unlock()
+	s.domainMu.Unlock()
+	jsonReply(w, 200, managementResponse{m.state.Revision, codes})
+}
+
+func managementInitCLI(args []string, out io.Writer) error {
+	if len(args) != 1 {
+		return errors.New("usage: management-init <state.json>")
+	}
+	if e := initializeManaged(args[0]); e != nil {
+		return errors.New("cannot initialize managed state; create private directory and use a new file")
+	}
+	_, e := fmt.Fprintln(out, "Managed state initialized. Enable managed mode explicitly and configure a separate administrator credential.")
+	return e
+}

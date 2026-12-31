@@ -11,6 +11,7 @@ import (
 )
 
 type config struct {
+	management              *management
 	ip                      netip.Addr
 	domain                  string
 	activationHash, dohHash [32]byte
@@ -61,7 +62,30 @@ func loadConfig(get func(string) string) (config, error) {
 		return c, errors.New("PUBLIC_HOSTNAME must be a DNS hostname")
 	}
 	c.devicesPath = get("DEVICES_PATH")
-	if c.devicesPath != "" {
+	managedPath := get("MANAGED_STATE_PATH")
+	writes := get("MANAGEMENT_WRITE_ENABLED")
+	if writes != "" && writes != "true" && writes != "false" {
+		return c, errors.New("MANAGEMENT_WRITE_ENABLED must be true or false")
+	}
+	if writes == "true" && managedPath == "" {
+		return c, errors.New("MANAGED_STATE_PATH required")
+	}
+	if managedPath != "" {
+		if c.devicesPath != "" || get("ACTIVATION_SHA256") != "" || get("DOH_SHA256") != "" {
+			return c, errors.New("managed mode cannot use other credential modes")
+		}
+		c.adminHash, err = parseDigest(get("ADMIN_SHA256"))
+		if err != nil {
+			return c, errors.New("managed mode requires administrator digest")
+		}
+		p, e := readManaged(managedPath, c.domain, c.adminHash)
+		if e != nil {
+			return c, errors.New("invalid managed state")
+		}
+		c.devices = p.devices
+		c.directHosts = p.direct
+		c.management = &management{path: managedPath, writes: writes == "true", state: p.state}
+	} else if c.devicesPath != "" {
 		if get("ACTIVATION_SHA256") != "" || get("DOH_SHA256") != "" {
 			return c, errors.New("device mode cannot use legacy shared credentials")
 		}
@@ -100,13 +124,15 @@ func loadConfig(get func(string) string) (config, error) {
 		c.domainsPath = "/app/domains.txt"
 	}
 	c.directHostsPath = get("DIRECT_HOSTS_PATH")
-	directRaw, e := readDirectRaw(c.directHostsPath)
-	if e != nil {
-		return c, errors.New("direct-host catalog unreadable")
-	}
-	c.directHosts, err = parseDirectHosts(directRaw, c.domain)
-	if err != nil {
-		return c, err
+	if c.management == nil {
+		directRaw, e := readDirectRaw(c.directHostsPath)
+		if e != nil {
+			return c, errors.New("direct-host catalog unreadable")
+		}
+		c.directHosts, err = parseDirectHosts(directRaw, c.domain)
+		if err != nil {
+			return c, err
+		}
 	}
 	c.upstreams, err = parseUpstreams(get("UPSTREAMS"), c.ip)
 	if err != nil {

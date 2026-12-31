@@ -22,7 +22,7 @@ A status-page probe issues a short-lived random token, asks the browser to resol
 - access.go, devices.go, limits.go: bounded device/IP leases, local credential management, revocation and connection limits.
 - catalog.go, resolver.go, upstream.go, cache.go: suffix selection, DNS handling, verified upstreams and bounded cache.
 - relay.go: restricted TLS forwarding and certificate lookup.
-- http.go, probe.go, admin.go, site/: API, connection-check UI and optional independent read-only administration.
+- http.go, probe.go, admin.go, management.go, site/: API, connection-check UI, independent read-only administration and opt-in atomic configuration management.
 - main.go: listeners, signal handling, and CLI entry points.
 
 This first implementation keeps one Go package and one binary, split by responsibility; independent packages are a later refactor if test boundaries justify them. No database or build toolchain is installed inside the runtime image.

@@ -1,0 +1,12 @@
+# Explicit opt-in; use with compose.yaml. See docs/management.md.
+services:
+  resolver:
+    environment:
+      MANAGED_STATE_PATH: /app/managed/state.json
+      MANAGEMENT_WRITE_ENABLED: "true"
+    volumes:
+      - type: bind
+        source: ./managed
+        target: /app/managed
+        bind:
+          create_host_path: false

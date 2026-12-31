@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (0.2.1 development)
+## Unreleased (0.3.0 development)
+
+- Explicit opt-in managed configuration with atomic private state, optimistic revision guards, device creation/rotation/revocation, and paired policy updates.
+- Bilingual admin controls, one-time device codes and bounded configuration-only audit. Legacy/read-only modes preserved.
+- Separate writable state mount, initialization CLI and migration/rollback documentation.
+
+## 0.2.1 development
 
 - Exact direct-host routing exceptions overriding selected suffixes in DNS and SNI policy; atomic reload and bounded validation. Addresses shared-IP HTTP/2 cross-origin reuse for directly reachable hosts.
 
