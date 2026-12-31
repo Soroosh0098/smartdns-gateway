@@ -34,11 +34,13 @@ type service struct {
 	httpPublic, httpDoH, httpAdmin                                 sourceBudget
 	probeCreation, activationAttempts, adminLoginAttempts          sourceBudget
 	roamingWrites                                                  sourceBudget
+	policyPreviews                                                 sourceBudget
 	adminSessions                                                  adminSessionStore
 	httpRateLimited, probeRateLimited, activationRateLimited       atomic.Uint64
 	certCache                                                      certificateCache
 	domains                                                        []string
 	directHosts                                                    map[string]bool
+	ruleIndex                                                      policyIndex
 	domainMu                                                       sync.RWMutex
 	bootstrapWindow                                                time.Time
 	bootstrapCount                                                 int

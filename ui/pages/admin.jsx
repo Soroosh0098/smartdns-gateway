@@ -4,7 +4,10 @@ import { api } from '../lib/gateway';
 import { CopyButton, Header, useLanguage } from '../lib/components';
 import { adminTranslations } from '../lib/translations';
 
-const emptyDraft = { domains: '', directHosts: '', revision: null, dirty: false };
+const ruleKinds={domains:'relaySuffix',relayHosts:'relayExact',directHosts:'directExact',directSuffixes:'directSuffix',denyHosts:'denyExact',denySuffixes:'denySuffix'};
+const ruleKeys=Object.keys(ruleKinds);
+const emptyDraft={...Object.fromEntries(ruleKeys.map(key=>[key,''])),revision:null,dirty:false};
+function policyPayload(draft){return Object.fromEntries(ruleKeys.map(key=>[key,splitRules(draft[key]||'')]));}
 const emptyAccess = {id:'',label:'',disabled:false,leaseMinutes:0,staticIp:'',staticExpiry:'',revision:null};
 function accessDraftFor(managed,id){
  if(!managed||!id||!managed.devices.includes(id))return {...emptyAccess};
@@ -13,7 +16,7 @@ function accessDraftFor(managed,id){
  return {id,label:p.label||'',disabled:!!p.disabled,leaseMinutes:(p.leaseSeconds||0)/60,staticIp:p.staticIp||'',staticExpiry:local,revision:managed.revision};
 }
 function savedDraft(managed) {
-  return managed ? { domains: managed.domains.join('\n'), directHosts: managed.directHosts.join('\n'), revision: managed.revision, dirty: false } : { ...emptyDraft };
+  return managed ? {...Object.fromEntries(ruleKeys.map(key=>[key,(managed[key]||[]).join('\n')])),revision:managed.revision,dirty:false} : {...emptyDraft};
 }
 function splitRules(value) { return value.split(/\r?\n/).map(x => x.trim()).filter(Boolean); }
 
@@ -23,7 +26,7 @@ function Metrics({ status, language, t }) {
   const total = status.cache.hits + status.cache.misses;
   const hit = status.cache.capacity===0 ? t.disabled : total ? num(Math.round(status.cache.hits/total*100))+'%' : '0%';
   const metrics = [['networks',num(status.activeNetworks)],['relays',num(status.activeRelays)],['queries',num(status.queries)],['upstream',status.upstreamMode==='tcp-tls'?'DoT':'UDP/TCP'],['success',num(status.upstreamSuccesses)],['failed',num(status.upstreamFailures)],['hits',hit],['entries',num(status.cache.entries)+' / '+num(status.cache.capacity)],['rules',num(status.domainRules)],['uptime',duration(status.uptime)]];
-  for (const [label,key] of [['httpLimited','httpRateLimited'],['probeLimited','probeRateLimited'],['activationLimited','activationRateLimited'],['restoredLeases','roamingRestored'],['checkpointFailures','roamingCheckpointFailures']]) if(typeof status[key]==='number') metrics.push([label,num(status[key])]);
+  for (const [label,key] of [['httpLimited','httpRateLimited'],['probeLimited','probeRateLimited'],['activationLimited','activationRateLimited'],['restoredLeases','roamingRestored'],['checkpointFailures','roamingCheckpointFailures'],['policyRules','policyRules'],['denyRules','denyRules']]) if(typeof status[key]==='number') metrics.push([label,num(status[key])]);
   return <section className="metrics" id="metrics" aria-label={t.status}>{metrics.map(([k,v])=><article className="panel metric" key={k}><span className="metric-label">{t[k]}</span><strong className="metric-value" dir="ltr">{v}</strong></article>)}</section>;
 }
 function Devices({ status, managed, language, t, onSelect, writeDisabled }) {
@@ -47,10 +50,12 @@ export default function Admin() {
   const [logoutPending,setLogoutPending]=useState(false);
   const [accessDraft,setAccessDraft]=useState(emptyAccess);
   const [ruleType,setRuleType]=useState('domains'),[ruleValue,setRuleValue]=useState(''),[ruleSearch,setRuleSearch]=useState(''),[ruleFeedback,setRuleFeedback]=useState('');
+  const [previewHost,setPreviewHost]=useState(''),[preview,setPreview]=useState(null),[previewMessage,setPreviewMessage]=useState(''),[historyRevision,setHistoryRevision]=useState('');
+  useEffect(()=>{setPreview(null);setPreviewMessage('');},[draft.revision,draft.domains,draft.directHosts,draft.relayHosts,draft.directSuffixes,draft.denyHosts,draft.denySuffixes,previewHost]);
   const clearPrivate = useCallback(() => {
     operation.current?.abort(); operation.current = null;
     setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setBusy(false); setConflicted(false);
-    setDeviceId(''); setDeviceAction('add'); setMessage(''); setManageMessage(''); setUpdated(null);setRuleType('domains');setRuleValue('');setRuleSearch('');setRuleFeedback('');setAccessDraft({...emptyAccess});
+    setDeviceId(''); setDeviceAction('add'); setMessage(''); setManageMessage(''); setUpdated(null);setRuleType('domains');setRuleValue('');setRuleSearch('');setRuleFeedback('');setAccessDraft({...emptyAccess});setPreviewHost('');setPreview(null);setPreviewMessage('');setHistoryRevision('');
   }, []);
   // Refreshes and navigation use the opaque cookie; only sensitive one-time
   // codes and drafts are discarded on page hide. Logout is explicit.
@@ -83,6 +88,8 @@ export default function Admin() {
     }catch(error){if(error.status!==404)throw error;}
     if(!current(ctrl))return;
     if(nextManaged?.access!==undefined&&!Array.isArray(nextManaged.access))throw Error('access');
+    if(nextManaged&&ruleKeys.some(key=>nextManaged[key]!==undefined&&!Array.isArray(nextManaged[key])))throw Error('policy');
+    if(nextManaged?.policyHistory!==undefined&&!Array.isArray(nextManaged.policyHistory))throw Error('history');
     if(resetAccess)setAccessDraft(old=>accessDraftFor(nextManaged,old.id));
     setStatus(nextStatus);setManaged(nextManaged);setUpdated(new Date());setConflicted(false);
     setDraft(old=>!nextManaged||resetDraft||!old.dirty?savedDraft(nextManaged):old);
@@ -148,12 +155,13 @@ export default function Admin() {
     if(ip&&!window.confirm(t.confirmStatic))return;
     modify('/device','POST',{revision:accessDraft.revision,action:'access',id:accessDraft.id,access:{label:accessDraft.label,disabled:!!accessDraft.disabled,leaseSeconds:lease,staticIp:ip,staticUntil:until}});
   }
-  const allRules=['domains','directHosts'].flatMap(kind=>[...new Set(splitRules(draft[kind]))].map(value=>({kind,value})));
+  const allRules=ruleKeys.flatMap(kind=>[...new Set(splitRules(draft[kind]||''))].map(value=>({kind,value})));
   const filteredRules=allRules.filter(r=>r.value.toLowerCase().includes(ruleSearch.trim().toLowerCase()));
   function addRule(event){
     event.preventDefault();if(!canSave)return;
-    const value=ruleValue.trim().toLowerCase().replace(/\.$/,'');
-    if(!value||value.length>253||/\s/.test(value)){setRuleFeedback('ruleInvalid');return;}
+    let value=ruleValue.trim().toLowerCase().replace(/\.$/,'');
+    if(['domains','directSuffixes','denySuffixes'].includes(ruleType))value=value.replace(/^\./,'');
+    if(!value||value.length>253||!value.split('.').every(x=>x.length<=63&&/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(x))){setRuleFeedback('ruleInvalid');return;}
     if(splitRules(draft[ruleType]).some(x=>x.toLowerCase()===value)){setRuleFeedback('ruleDuplicate');return;}
     setDraft(old=>({...old,[ruleType]:[...splitRules(old[ruleType]),value].join('\n'),dirty:true}));
     setRuleFeedback('ruleDraft');setRuleValue('');
@@ -163,6 +171,31 @@ export default function Admin() {
     setDraft(old=>({...old,[kind]:splitRules(old[kind]).filter(x=>x!==value).join('\n'),dirty:true}));
     setRuleFeedback('ruleDraft');
   }
+  async function inspectPolicy(event){
+    event.preventDefault();if(!managed||stale)return;
+    const ctrl=begin();if(!ctrl)return;setPreview(null);setPreviewMessage('');
+    const request={revision:draft.revision,hostname:previewHost.trim()};
+    try{
+      const currentPolicy=await api('/api/admin/management/policy/preview',{method:'POST',body:request,signal:ctrl.signal});
+      const draftPolicy=await api('/api/admin/management/policy/preview',{method:'POST',body:{...request,rules:policyPayload(draft)},signal:ctrl.signal});
+      if(current(ctrl))setPreview({current:currentPolicy,draft:draftPolicy});
+    }catch(error){if(current(ctrl)){if(error.status===401){clearPrivate();setMessage('sessionExpired');}else setPreviewMessage(error.status===409?'stale':'previewFailed');}}
+    finally{finish(ctrl);}
+  }
+  async function loadHistory(){
+    if(!managed||!historyRevision||writeDisabled)return;
+    if(draft.dirty&&!window.confirm(t.discard))return;
+    if(!window.confirm(t.confirmHistory))return;
+    const ctrl=begin();if(!ctrl)return;setRuleFeedback('');
+    try{
+      const result=await api('/api/admin/management/policy/history',{method:'POST',body:{revision:managed.revision,restoreRevision:Number(historyRevision)},signal:ctrl.signal});
+      if(current(ctrl)&&result.revision===managed.revision&&result.rules&&ruleKeys.every(k=>Array.isArray(result.rules[k]))){setDraft({...savedDraft({...result.rules,revision:result.revision}),dirty:true});setRuleFeedback('historyDraft');}
+      else if(current(ctrl))setRuleFeedback('historyFailed');
+    }catch(error){if(current(ctrl)){if(error.status===401){clearPrivate();setMessage('sessionExpired');}else setRuleFeedback('historyFailed');}}
+    finally{finish(ctrl);}
+  }
+  function decisionLabel(d){return t['decision_'+d.action]||d.action;}
+  function winningRule(d){return t['winner_'+d.ruleType]||d.ruleType;}
   const num=n=>new Intl.NumberFormat(language).format(n);
   return <><Head><title>SmartDNS Gateway | Administration</title><meta name="description" content="Private resolver administration."/></Head>
     <main className="shell admin">
@@ -204,17 +237,27 @@ export default function Admin() {
           </section>
           <section aria-labelledby="rules-heading" className="rule-editor">
             <h3 id="rules-heading">{t.policyEditor}</h3><p className="muted">{t.ruleEditorDetail}</p>
-            <form onSubmit={addRule}><label htmlFor="rule-value">{t.ruleDomain}</label><div className="row"><input id="rule-value" value={ruleValue} onChange={e=>setRuleValue(e.target.value)} dir="ltr" maxLength={253} spellCheck={false} disabled={!canSave} required/><select aria-label={t.ruleAction} id="rule-type" value={ruleType} onChange={e=>setRuleType(e.target.value)} disabled={!canSave}><option value="domains">{t.relaySuffix}</option><option value="directHosts">{t.directExact}</option></select><button id="rule-add" className="button secondary" disabled={!canSave}>{t.addRule}</button></div></form>
+            <form onSubmit={addRule}><label htmlFor="rule-value">{t.ruleDomain}</label><div className="row"><input id="rule-value" value={ruleValue} onChange={e=>setRuleValue(e.target.value)} dir="ltr" maxLength={253} spellCheck={false} disabled={!canSave} required/><select aria-label={t.ruleAction} id="rule-type" value={ruleType} onChange={e=>setRuleType(e.target.value)} disabled={!canSave}>{Object.entries(ruleKinds).map(([key,label])=><option key={key} value={key}>{t[label]}</option>)}</select><button id="rule-add" className="button secondary" disabled={!canSave}>{t.addRule}</button></div></form>
             <p className="muted" role="status">{ruleFeedback&&t[ruleFeedback]}</p>
             <label htmlFor="rule-search">{t.searchRules}</label><input id="rule-search" value={ruleSearch} onChange={e=>setRuleSearch(e.target.value)} dir="ltr"/>
             <p className="muted">{num(Math.min(filteredRules.length,40))} / {num(filteredRules.length)}</p>
-            <div className="table-wrap"><table><thead><tr><th scope="col">{t.ruleDomain}</th><th scope="col">{t.ruleAction}</th><th scope="col">{t.actions}</th></tr></thead><tbody>{filteredRules.slice(0,40).map(r=><tr key={r.kind+':'+r.value}><td dir="ltr">{r.value}</td><td>{r.kind==='domains'?t.relaySuffix:t.directExact}</td><td><button type="button" className="button secondary" disabled={!canSave} onClick={()=>removeRule(r.kind,r.value)}>{t.removeRule}</button></td></tr>)}</tbody></table></div>
+            <div className="table-wrap"><table><thead><tr><th scope="col">{t.ruleDomain}</th><th scope="col">{t.ruleAction}</th><th scope="col">{t.actions}</th></tr></thead><tbody>{filteredRules.slice(0,40).map(r=><tr key={r.kind+':'+r.value}><td dir="ltr">{r.value}</td><td>{t[ruleKinds[r.kind]]}</td><td><button type="button" className="button secondary" disabled={!canSave} onClick={()=>removeRule(r.kind,r.value)}>{t.removeRule}</button></td></tr>)}</tbody></table></div>
           </section>
-          <form id="policyForm" onSubmit={e=>{e.preventDefault();if(!canSave||!window.confirm(t.confirmPolicy))return;modify('/policy','PUT',{revision:draft.revision,domains:splitRules(draft.domains),directHosts:splitRules(draft.directHosts)});}}>
+          <form id="policyForm" onSubmit={e=>{e.preventDefault();if(!canSave||!window.confirm(t.confirmPolicy))return;modify('/policy','PUT',{revision:draft.revision,...policyPayload(draft)});}}>
             <label htmlFor="domainRules">{t.domainsLabel}</label><textarea id="domainRules" rows={7} spellCheck={false} dir="ltr" value={draft.domains} disabled={writeDisabled} onChange={e=>setDraft(old=>({...old,domains:e.target.value,dirty:true}))}/>
             <label htmlFor="directRules">{t.directLabel}</label><textarea id="directRules" rows={5} spellCheck={false} dir="ltr" value={draft.directHosts} disabled={writeDisabled} onChange={e=>setDraft(old=>({...old,directHosts:e.target.value,dirty:true}))}/>
+            <details id="advanced-rule-lists"><summary>{t.advancedLists}</summary>{ruleKeys.slice(1).filter(k=>k!=='directHosts').map(k=><div key={k}><label htmlFor={'bulk-'+k}>{t[ruleKinds[k]]}</label><textarea id={'bulk-'+k} rows={4} spellCheck={false} dir="ltr" value={draft[k]||''} disabled={writeDisabled} onChange={e=>setDraft(old=>({...old,[k]:e.target.value,dirty:true}))}/></div>)}</details>
             <div className="actions"><button className="button" id="policySubmit" disabled={!canSave}>{t.save}</button><button type="button" className="button secondary" id="resetRules" disabled={busy} onClick={()=>{if(!draft.dirty||window.confirm(t.discard)){setDraft(savedDraft(managed));setManageMessage('');}}}>{t.resetRules}</button></div>
           </form>
+          <section className="rule-editor" aria-labelledby="preview-title">
+            <h3 id="preview-title">{t.previewTitle}</h3><p className="muted">{t.previewDetail}</p>
+            <form id="preview-form" onSubmit={inspectPolicy}><label htmlFor="preview-host">{t.ruleDomain}</label><div className="row"><input id="preview-host" dir="ltr" maxLength={253} spellCheck={false} required value={previewHost} onChange={e=>setPreviewHost(e.target.value)}/><button id="preview-submit" className="button secondary" disabled={busy||stale}>{t.previewButton}</button></div></form>
+            <p className="muted" role="status">{previewMessage&&t[previewMessage]}</p>
+            {preview&&<div className="endpoint-grid" id="preview-result">{[['current',t.currentPolicy],['draft',t.draftPolicy]].map(([key,label])=><article className="panel" key={key}><p className="eyebrow">{label}</p><h3 id={'decision-'+key}>{decisionLabel(preview[key])}</h3><p>{winningRule(preview[key])}</p>{preview[key].match&&<p dir="ltr" className="muted">{preview[key].match}</p>}</article>)}</div>}
+          </section>
+          <section className="rule-editor" aria-labelledby="history-title"><h3 id="history-title">{t.historyTitle}</h3><p className="muted">{t.historyDetail}</p>
+            {(managed.policyHistory||[]).length?<div className="row"><select id="history-revision" aria-label={t.historyTitle} value={historyRevision} onChange={e=>setHistoryRevision(e.target.value)}><option value="">{t.pickRevision}</option>{[...managed.policyHistory].reverse().map(h=><option key={h.revision} value={h.revision}>#{h.revision} · {new Date(h.at).toLocaleString(language)} · {num(h.ruleCount)}</option>)}</select><button type="button" id="history-load" className="button secondary" disabled={writeDisabled||!historyRevision} onClick={loadHistory}>{t.loadHistory}</button></div>:<p className="muted">{t.noHistory}</p>}
+          </section>
           <h3>{t.auditTitle}</h3><p className="muted">{t.auditDetail}</p>
           <ol id="auditEntries" className="audit">{[...managed.audit].reverse().map(event=><li key={event.revision}><span className="audit-revision" dir="ltr">#{event.revision}</span><span>{new Date(event.at).toLocaleString(language)}</span><strong>{t[event.action]||event.action}</strong>{event.deviceId&&<span dir="ltr">{event.deviceId}</span>}</li>)}</ol>
         </section>}

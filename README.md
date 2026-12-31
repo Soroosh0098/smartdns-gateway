@@ -80,6 +80,8 @@ Disabled by default. Generate an independent administrator code on the local hos
 
 Save the displayed code privately and set **only the displayed `ADMIN_SHA256` digest** in `.env`. It must differ from every activation and DoH digest. Validate the configuration and recreate just the resolver (`docker compose up -d --no-deps resolver`). Visit `https://YOUR_DNS_HOST/admin.html` and enter the admin code. The code is sent once over HTTPS and exchanged for an opaque, Secure, HttpOnly, SameSite=Strict session cookie. Refreshes stay signed in; the server expires sessions after 30 minutes idle or eight hours absolute, or on sign-out or resolver restart. The raw admin code is never stored in the URL, cookies or browser storage. Operator clients may continue using a Bearer header. Sign out when finished. To disable, remove the hash and recreate the resolver.
 
+**Advanced managed domain policy (0.9):** Configure direct, selected TLS relay or deny rules by exact hostname or suffix, compare the saved policy with an unsaved draft, and load recent policy history as a new draft. Deny wins, then direct, then selected relay; within an action exact host wins over the longest matching suffix. Unlisted destinations remain direct. Public suffixes such as `ir` may be direct exceptions, not relay catch-alls. The gateway/probe namespace is protected. A DNS deny rule prevents gateway resolution and new SNI relay connections, not arbitrary client traffic through other resolvers or hardcoded IPs. See [policy precedence and recovery](docs/management.md).
+
 **Managed access settings (0.8):** Device labels, disable/enable, an optional per-device roaming duration, an approved exact static IPv4 with optional expiry, and restart-safe roaming grants. Static access is an IP-level grant, not proof of device identity; approve only addresses the user controls, never a shared mobile/carrier address. See [management and recovery](docs/management.md).
 
 The dashboard shows active managed-device grants, active networks/relay counts, aggregate DNS and upstream attempt counters, cache statistics, rule count and uptime. It does not expose roaming client IPs, DNS query names, credential hashes or browsing history. The authenticated access-settings editor shows only the administrator-configured static address, if any. By default device modifications are operator-only via CLI and the admin API is read-only. A separate opt-in [managed mode](docs/management.md) enables transactional device and policy changes, one-time codes and a bounded configuration audit. The 0.4 preview adds offline migration, validated private backup and restore-candidate commands. Status is an aggregate snapshot, not an individual-device traffic monitor or proof that an external service is available.
@@ -123,7 +125,7 @@ go vet ./...
 go test -race ./...  # supported host C compiler required
 ```
 
-Status: v0.8.0 development preview. A stable release still requires full external integration testing and independent security review. See [roadmap](docs/roadmap.md).
+Status: v0.9.0 development preview. A stable release still requires full external integration testing and independent security review. See [roadmap](docs/roadmap.md).
 
 ## License
 

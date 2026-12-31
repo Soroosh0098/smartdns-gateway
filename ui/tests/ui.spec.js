@@ -68,7 +68,7 @@ test('unobserved probe never shows connected',async({page,request})=>{
 test('admin device lifecycle, one-time codes, policy stale draft and logout',async({page,request})=>{
  const errors=detectErrors(page);
  await login(page);
- await expect(page.locator('#version')).toHaveText('0.8.0-dev');
+ await expect(page.locator('#version')).toHaveText('0.9.0-dev');
  const session=await page.context().cookies();
  const cookie=session.find(x=>x.name==='__Host-smartdns-admin');
  expect(cookie).toBeTruthy();expect(cookie.httpOnly).toBe(true);expect(cookie.secure).toBe(true);expect(cookie.sameSite).toBe('Strict');expect(cookie.value).not.toBe(admin);
@@ -161,5 +161,37 @@ test('admin approves exact static IP and lease settings, then disables access',a
  await page.locator('#access-submit').click();
  await expect(page.locator('#deviceRows')).toContainText('Disabled');
  await expect(page.locator('#deviceRows')).not.toContainText('Static IP');
+ expect(errors).toEqual([]);
+});
+
+test('advanced explicit policies preview draft vs saved and load revision history without applying',async({page})=>{
+ const errors=detectErrors(page);
+ await login(page);
+ async function add(type,value){await page.locator('#rule-type').selectOption(type);await page.locator('#rule-value').fill(value);await page.locator('#rule-add').click();}
+ async function preview(host){await page.locator('#preview-host').fill(host);await page.locator('#preview-submit').click();await expect(page.locator('#preview-result')).toBeVisible();}
+ await add('relayHosts','selected.example.com');
+ await add('relayHosts','selected.example.ir');
+ await add('directSuffixes','.ir');
+ await add('denyHosts','blocked.example.ir');
+ await preview('selected.example.com');
+ await expect(page.locator('#decision-current')).toHaveText('Direct DNS');
+ await expect(page.locator('#decision-draft')).toHaveText('Selected TLS relay');
+ await preview('selected.example.ir');
+ await expect(page.locator('#decision-draft')).toHaveText('Direct DNS');
+ await expect(page.locator('#preview-result')).toContainText('Direct suffix');
+ await preview('blocked.example.ir');
+ await expect(page.locator('#decision-draft')).toHaveText('Deny (DNS refused; relay blocked)');
+ page.on('dialog',d=>d.accept());
+ await page.locator('#policySubmit').click();await expect(page.locator('#manageMessage')).toContainText('Saved.');
+ await preview('selected.example.com');
+ await expect(page.locator('#decision-current')).toHaveText('Selected TLS relay');
+ await page.locator('#history-revision').selectOption('1');await page.locator('#history-load').click();
+ await expect(page.getByText('Prior rules loaded as a draft. Preview and save explicitly to apply.')).toBeVisible();
+ await preview('selected.example.com');
+ await expect(page.locator('#decision-current')).toHaveText('Selected TLS relay');
+ await expect(page.locator('#decision-draft')).toHaveText('Direct DNS');
+ await page.locator('#policySubmit').click();await expect(page.locator('#manageMessage')).toContainText('Saved.');
+ await preview('selected.example.com');
+ await expect(page.locator('#decision-current')).toHaveText('Direct DNS');
  expect(errors).toEqual([]);
 });

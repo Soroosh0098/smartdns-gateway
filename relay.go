@@ -25,11 +25,18 @@ func (s *service) dialPublic(ctx context.Context, network, address string) (net.
 	ips := answerIPs(host, s.forward(ctx, q))
 	d := &net.Dialer{Timeout: 5 * time.Second}
 	for _, a := range ips {
+		if !s.selected(host) {
+			return nil, errors.New("destination policy changed")
+		}
 		if !publicIP(a) || a == s.ip || localInterfaceIP(a) {
 			continue
 		}
 		c, err := d.DialContext(ctx, "tcp4", net.JoinHostPort(a.String(), "443"))
 		if err == nil {
+			if !s.selected(host) {
+				_ = c.Close()
+				return nil, errors.New("destination policy changed")
+			}
 			return c, nil
 		}
 	}

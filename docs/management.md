@@ -1,6 +1,6 @@
 # Optional configuration management (development preview)
 
-The default admin dashboard remains read-only. Managed mode is a separate, explicitly enabled configuration model: an administrator can create, rotate and revoke devices and update both routing catalogs in one transaction. It is not a public registration service.
+The default admin dashboard remains read-only. Managed mode is a separate, explicitly enabled configuration model: an administrator can create, rotate and revoke devices and update routing catalogs in one transaction. It is not a public registration service.
 
 ## New installation or deliberate migration
 
@@ -28,7 +28,7 @@ Visit `https://YOUR_DNS_HOST/admin.html`. Use the independent admin credential; 
 
 ## Persistence, access and failures
 
-- State is a single schema-versioned JSON file. The API validates both catalogs and all credential digests before writing an atomic replacement. A revision check prevents stale edits, and an exclusive writer lock plus disk-state comparison prevents overwriting out-of-band changes through the supported API. Run only one resolver writer per state directory.
+- State is a single schema-versioned JSON file. The API validates all policy catalogs and all credential digests before writing an atomic replacement. A revision check prevents stale edits, and an exclusive writer lock plus disk-state comparison prevents overwriting out-of-band changes through the supported API. Run only one resolver writer per state directory.
 - A failed save does not alter runtime policy or device credentials. An interrupted filesystem sync after the atomic rename is logged as a generic durability warning. Keep protected backups off-host and test restoration.
 - If the API reports a state lock, verify no writer is running before removing a stale `state.json.lock`. If disk contents changed unexpectedly, inspect the private file and restore a known-good copy or deliberately restart after offline validation. Never modify state concurrently by hand.
 - Snapshot/status endpoints require an authenticated opaque admin session or independent bearer token, never a URL token. JSON-only writes have size, revision and rate limits. The browser uses a Secure HttpOnly SameSite=Strict host-only cookie, no raw code persisted in cookies, URL or local/session storage; the input clears on submit. Cookie-authenticated writes, login and logout require the exact HTTPS Origin. Foreign Origin headers are rejected; absence of Origin supports authenticated CLI bearer clients.
@@ -146,3 +146,60 @@ The example leaves static access disabled. `staticUntil` is UTC Unix seconds
 (0 means permanent when an approved IP is set). The response contains only
 the new revision, not new credentials. Use the authenticated snapshot to
 read access settings and `defaultLeaseSeconds`/`roamingPersistent`.
+
+## Advanced policy engine (0.9 preview)
+
+In managed mode the six editable lists are evaluated by one shared backend
+decision engine for ordinary DNS and new SNI relay eligibility:
+
+| Priority | Rule | Effect |
+| --- | --- | --- |
+| 1 | Reserved gateway and probe names | Cannot become user relay/deny destinations |
+| 2 | Deny exact host or suffix | DNS REFUSED, no upstream query; no new relay |
+| 3 | Direct exact host or suffix | Ordinary upstream DNS; no new relay |
+| 4 | Selected relay exact host or suffix | Existing selected TLS relay behavior |
+| 5 | No matching rule | Direct |
+
+Within a priority, exact host wins, then the longest matching literal
+label suffix. Direct exceptions therefore take priority even over a more
+specific selected relay. A suffix matches itself and its subdomains, not
+arbitrary substrings. For example, an administrator can use `ir` or `.ir`
+as a direct suffix, while explicitly selecting individual permitted
+destinations elsewhere. This does not turn the gateway into an all-domain
+proxy: a public suffix, wildcard, or broad unlisted relay is not accepted.
+Direct suffixes may be public suffixes; deny suffixes may be public
+suffixes only when they cannot conflict with the protected gateway.
+No raw query names or preview hostnames are logged. This is not a network
+firewall or TLS interception. DNS answers cached on clients, established
+TLS connections and hardcoded-IP traffic can outlive a policy change.
+
+### Revision-checked editing and preview
+
+`PUT /api/admin/management/policy` accepts `revision`, `domains`
+(selected suffixes), `directHosts` (exact), plus `relayHosts`,
+`directSuffixes`, `denyHosts` and `denySuffixes` arrays. Legacy clients
+that omit a new list preserve it; an explicit empty array clears that
+list. Lists are validated, normalized, deduplicated and atomically saved
+with the same revision check. The older two-file mode remains unchanged.
+
+`POST /api/admin/management/policy/preview` accepts `revision`,
+`hostname` and optionally a complete `rules` object containing all six
+arrays. It returns the action, decisive rule type and matched name, with
+no outbound query, relay attempt or configuration mutation. Omit
+`rules` to preview saved policy. Drafts are validated exactly like saved
+rules; an old revision receives 409. The dashboard compares both decisions
+and requires a separate save.
+
+Each policy save retains recent prior rule snapshots in protected managed
+state, bounded to five entries and 128 KiB compact JSON (oldest dropped
+when the state file's global size limit is reached). `GET
+/api/admin/management` returns the available history summaries.
+`POST /api/admin/management/policy/history` accepts current
+`revision` and `restoreRevision`, returning the prior six lists as an
+unsaved draft. It does not roll back credentials or access grants. Preview
+and explicitly save the draft as a new revision to restore that policy.
+Huge histories may be trimmed; use protected independent backups for full
+recovery. New committed extended policy/history fields cannot be read by
+older strict-schema versions. For rollback preserve the exact matching
+pre-upgrade state and reconcile later device revocations or rule edits;
+never silently overwrite newer live state.

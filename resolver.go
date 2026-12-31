@@ -42,7 +42,13 @@ func (s *service) resolveContext(ctx context.Context, q *dns.Msg) *dns.Msg {
 		}
 		return response(q, dns.RcodeNameError)
 	}
-	if s.selected(name) {
+	decision := s.decide(name)
+	if decision.Action == "deny" {
+		m := response(q, dns.RcodeRefused)
+		m.RecursionAvailable = false
+		return m
+	}
+	if decision.Action == "relay" {
 		switch question.Qtype {
 		case dns.TypeA:
 			m := response(q, dns.RcodeSuccess)

@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (0.8.0 development)
+## Unreleased (0.9.0 development)
+
+- One compiled domain policy engine shared by DNS and new SNI relay selection: direct, deny and selected relay, each exact host or literal suffix; protected gateway, deny then direct then relay, direct default. Public-suffix direct exceptions supported without blanket relay.
+- Revision-checked saved-vs-draft preview without DNS/network requests, and bounded previous rule snapshots that load as drafts for explicit review/save. Existing rules and device grants are preserved; legacy clients omitting new fields retain them.
+- Searchable six-type policy editor, advanced bulk lists, history, aggregate rule totals and tests for precedence, protected names, denied DNS/relay, cached responses and policy-only recovery.
+
+## 0.8.0 development
 
 - Managed per-device labels, enable/disable, lease duration, exact admin-approved static IPv4 with optional expiry; revision-checked edits, immediate grant/relay invalidation and configuration audit events.
 - Private revision-and-credential-bound roaming checkpoint, bounded renewal writes, safe restart restoration, durable roaming moves and failure/expiry handling. No persistent browsing history or raw credentials.

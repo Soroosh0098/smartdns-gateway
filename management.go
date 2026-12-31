@@ -28,13 +28,18 @@ type auditEvent struct {
 	DeviceID string    `json:"deviceId,omitempty"`
 }
 type managedState struct {
-	Schema      int            `json:"schema"`
-	Revision    uint64         `json:"revision"`
-	Domains     []string       `json:"domains"`
-	DirectHosts []string       `json:"directHosts"`
-	Devices     []deviceEntry  `json:"devices"`
-	Audit       []auditEvent   `json:"audit"`
-	Access      []deviceAccess `json:"access,omitempty"`
+	Schema         int              `json:"schema"`
+	Revision       uint64           `json:"revision"`
+	Domains        []string         `json:"domains"`
+	DirectHosts    []string         `json:"directHosts"`
+	RelayHosts     []string         `json:"relayHosts,omitempty"`
+	DirectSuffixes []string         `json:"directSuffixes,omitempty"`
+	DenyHosts      []string         `json:"denyHosts,omitempty"`
+	DenySuffixes   []string         `json:"denySuffixes,omitempty"`
+	PolicyHistory  []policySnapshot `json:"policyHistory,omitempty"`
+	Devices        []deviceEntry    `json:"devices"`
+	Audit          []auditEvent     `json:"audit"`
+	Access         []deviceAccess   `json:"access,omitempty"`
 }
 type management struct {
 	mu     sync.Mutex
@@ -69,32 +74,16 @@ func prepareManaged(st managedState, portal string, admin [32]byte) (preparedSta
 	if st.Schema != 1 || st.Revision < 1 || st.Revision > maxRevision || st.Domains == nil || st.DirectHosts == nil || st.Devices == nil || st.Audit == nil || len(st.Audit) > maxAudit || len(st.Audit) == 0 {
 		return p, errors.New("invalid managed state")
 	}
-	normalize := func(list []string) ([]string, error) {
-		if len(list) > 2048 {
-			return nil, errors.New("too many rules")
-		}
-		out := make([]string, 0, len(list))
-		for _, v := range list {
-			v = canonical(strings.TrimSpace(v))
-			if !validHostname(v) || publicSuffix(v) || v == portal || strings.HasSuffix(v, "."+portal) || strings.HasSuffix(portal, "."+v) {
-				return nil, errors.New("invalid policy hostname")
-			}
-			out = append(out, v)
-		}
-		slices.Sort(out)
-		return slices.Compact(out), nil
-	}
-	var e error
-	if st.Domains, e = normalize(st.Domains); e != nil {
+	rules, e := normalizePolicy(st.ruleSet(), portal)
+	if e != nil {
 		return p, e
 	}
-	if st.DirectHosts, e = normalize(st.DirectHosts); e != nil {
-		return p, e
-	}
-	if _, e = parseDomains([]byte(strings.Join(st.Domains, "\n")), portal); e != nil {
-		return p, e
-	}
+	st.setRules(rules)
 	direct, e := parseDirectHosts([]byte(strings.Join(st.DirectHosts, "\n")), portal)
+	if e != nil {
+		return p, e
+	}
+	st.PolicyHistory, e = normalizeHistory(st.PolicyHistory, portal, st.Revision)
 	if e != nil {
 		return p, e
 	}
@@ -221,12 +210,16 @@ func (s *service) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
 }
 
 type managementRequest struct {
-	Revision    uint64      `json:"revision"`
-	Action      string      `json:"action,omitempty"`
-	ID          string      `json:"id,omitempty"`
-	Domains     []string    `json:"domains,omitempty"`
-	DirectHosts []string    `json:"directHosts,omitempty"`
-	Access      *accessEdit `json:"access,omitempty"`
+	Revision       uint64      `json:"revision"`
+	Action         string      `json:"action,omitempty"`
+	ID             string      `json:"id,omitempty"`
+	Domains        []string    `json:"domains,omitempty"`
+	DirectHosts    []string    `json:"directHosts,omitempty"`
+	RelayHosts     []string    `json:"relayHosts,omitempty"`
+	DirectSuffixes []string    `json:"directSuffixes,omitempty"`
+	DenyHosts      []string    `json:"denyHosts,omitempty"`
+	DenySuffixes   []string    `json:"denySuffixes,omitempty"`
+	Access         *accessEdit `json:"access,omitempty"`
 }
 type generatedCodes struct {
 	Activation string `json:"activation"`
@@ -257,7 +250,9 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 		if access == nil {
 			access = []deviceAccess{}
 		}
-		jsonReply(w, 200, map[string]any{"revision": m.state.Revision, "writeEnabled": m.writes, "domains": m.state.Domains, "directHosts": m.state.DirectHosts, "devices": ids, "audit": m.state.Audit, "access": access, "defaultLeaseSeconds": int64(s.leaseTTL.Seconds()), "roamingPersistent": s.roamingPath != ""})
+		jsonReply(w, 200, map[string]any{"revision": m.state.Revision, "writeEnabled": m.writes, "domains": m.state.Domains, "directHosts": m.state.DirectHosts,
+			"relayHosts": emptyRuleList(m.state.RelayHosts), "directSuffixes": emptyRuleList(m.state.DirectSuffixes), "denyHosts": emptyRuleList(m.state.DenyHosts), "denySuffixes": emptyRuleList(m.state.DenySuffixes), "policyHistory": historySummaries(m.state.PolicyHistory),
+			"devices": ids, "audit": m.state.Audit, "access": access, "defaultLeaseSeconds": int64(s.leaseTTL.Seconds()), "roamingPersistent": s.roamingPath != ""})
 		return
 	}
 	device := r.Method == "POST" && r.URL.Path == "/api/admin/management/device"
@@ -308,7 +303,7 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 	event := auditEvent{Revision: next.Revision + 1, At: now.UTC()}
 	var codes *generatedCodes
 	if device {
-		if !validDeviceID(req.ID) || req.Domains != nil || req.DirectHosts != nil {
+		if !validDeviceID(req.ID) || req.Domains != nil || req.DirectHosts != nil || req.RelayHosts != nil || req.DirectSuffixes != nil || req.DenyHosts != nil || req.DenySuffixes != nil {
 			http.Error(w, "invalid device request", 400)
 			return
 		}
@@ -396,7 +391,22 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		next.Domains = req.Domains
 		next.DirectHosts = req.DirectHosts
+		// Old operator clients may omit the four new lists. Omission
+		// preserves them; an explicit empty array clears that list.
+		if req.RelayHosts != nil {
+			next.RelayHosts = req.RelayHosts
+		}
+		if req.DirectSuffixes != nil {
+			next.DirectSuffixes = req.DirectSuffixes
+		}
+		if req.DenyHosts != nil {
+			next.DenyHosts = req.DenyHosts
+		}
+		if req.DenySuffixes != nil {
+			next.DenySuffixes = req.DenySuffixes
+		}
 		event.Action = "policy"
+		next.PolicyHistory = withPolicyHistory(m.state, now)
 	}
 	next.Revision++
 	next.Audit = append(next.Audit, event)
@@ -420,14 +430,14 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "state changed on disk; restart or investigate", 409)
 		return
 	}
+	prepared.state = trimHistoryToState(prepared.state)
 	if e = writeManaged(m.path, prepared.state, false); e != nil {
 		http.Error(w, "could not save state", 503)
 		return
 	}
 	s.domainMu.Lock()
 	s.mu.Lock()
-	s.domains = prepared.state.Domains
-	s.directHosts = prepared.direct
+	s.installRuleIndexLocked(prepared.state.ruleSet())
 	s.replaceAccessLocked(prepared.devices, prepared.policies, prepared.state.Revision)
 	m.state = prepared.state
 	s.mu.Unlock()

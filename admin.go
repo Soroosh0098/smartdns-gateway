@@ -54,6 +54,8 @@ type adminStatus struct {
 	ActiveNetworks            int           `json:"activeNetworks"`
 	ActiveRelays              int           `json:"activeRelays"`
 	DomainRules               int           `json:"domainRules"`
+	PolicyRules               int           `json:"policyRules"`
+	DenyRules                 int           `json:"denyRules"`
 	UpstreamMode              string        `json:"upstreamMode"`
 	UpstreamCount             int           `json:"upstreamCount"`
 	Queries                   uint64        `json:"queries"`
@@ -79,7 +81,9 @@ func (s *service) adminStatus(now time.Time) adminStatus {
 		x.UpstreamMode = s.upstreams[0].network
 	}
 	s.domainMu.RLock()
-	x.DomainRules = len(s.domains)
+	x.DomainRules = len(s.ruleIndex.relaySuffix) + len(s.ruleIndex.relayHost)
+	x.DenyRules = len(s.ruleIndex.denyHost) + len(s.ruleIndex.denySuffix)
+	x.PolicyRules = x.DomainRules + x.DenyRules + len(s.ruleIndex.directHost) + len(s.ruleIndex.directSuffix)
 	s.domainMu.RUnlock()
 	s.mu.Lock()
 	x.DeviceMode = s.devices != nil

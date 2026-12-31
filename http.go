@@ -50,6 +50,8 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/api/admin/session":
 		s.adminSessionAPI(w, r)
+	case r.URL.Path == "/api/admin/management/policy/preview" || r.URL.Path == "/api/admin/management/policy/history":
+		s.policyInspectionAPI(w, r)
 	case r.URL.Path == "/api/admin/management" || r.URL.Path == "/api/admin/management/device" || r.URL.Path == "/api/admin/management/policy":
 		s.managementAPI(w, r)
 	case r.Method == "GET" && r.URL.Path == "/api/admin/status":
