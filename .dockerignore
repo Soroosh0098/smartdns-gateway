@@ -1,0 +1,8 @@
+**
+!bin/
+!bin/smartdns-gateway-linux
+!Dockerfile
+
+!third_party/
+!third_party/**
+!NOTICE.md

@@ -1,0 +1,46 @@
+package main
+
+import (
+	"errors"
+	"net/netip"
+	"strings"
+)
+
+func makeService(cfg config, domains []string) *service {
+	return &service{ip: cfg.ip, hash: cfg.activationHash, dohHash: cfg.dohHash, domain: cfg.domain, leaseTTL: cfg.leaseTTL, domains: append([]string(nil), domains...), leases: make(map[netip.Addr]*lease), probes: make(map[string]probe), dnsSlots: make(chan struct{}, 64), proxySlots: make(chan struct{}, 128)}
+}
+func parseDomains(raw []byte, domain string) ([]string, error) {
+	if len(raw) > 256*1024 {
+		return nil, errors.New("domain catalog too large")
+	}
+	var domains []string
+	seen := make(map[string]bool)
+	for _, line := range strings.Split(string(raw), "\n") {
+		d := canonical(strings.TrimSpace(line))
+		if d == "" || strings.HasPrefix(d, "#") {
+			continue
+		}
+		if !validHostname(d) || d == domain || strings.HasSuffix(domain, "."+d) || strings.HasSuffix(d, "."+domain) || publicSuffix(d) {
+			return nil, errors.New("invalid selected domain")
+		}
+		if !seen[d] {
+			domains = append(domains, d)
+			seen[d] = true
+		}
+	}
+	if len(domains) > 2048 {
+		return nil, errors.New("invalid domain catalog size")
+	}
+	return domains, nil
+}
+func (s *service) reload(raw []byte) error {
+	domains, e := parseDomains(raw, s.domain)
+	if e != nil {
+		return e
+	}
+	s.domainMu.Lock()
+	s.domains = domains
+	s.domainMu.Unlock()
+	appLog.Printf("domain catalog updated: %d suffixes (leases preserved)", len(domains))
+	return nil
+}

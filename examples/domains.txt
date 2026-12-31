@@ -1,0 +1,2 @@
+# Example syntax only. Replace with domains you control or have approved.
+example.org

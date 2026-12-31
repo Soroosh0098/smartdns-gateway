@@ -1,0 +1,2 @@
+# Deliberately empty by default. Add only operator-approved domain suffixes.
+# example.org

@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+case "${1:-}" in amd64|arm64) arch="$1";; *) echo "Usage: sh scripts/package.sh amd64|arm64" >&2; exit 2;; esac
+# Stage explicit source files and fresh empty policy. Never archive the working config.
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT HUP INT TERM
+mkdir -p "$tmp/bin" "$tmp/config" "$tmp/site" "$tmp/scripts" "$tmp/docs"
+CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "$tmp/bin/smartdns-gateway-linux" .
+cp Dockerfile compose.yaml Caddyfile .dockerignore .env.example README.md README.fa.md NOTICE.md "$tmp/"
+cp site/index.html site/app.js site/style.css "$tmp/site/"
+cp scripts/init.sh "$tmp/scripts/"
+cp docs/security.md "$tmp/docs/"
+cp -R third_party "$tmp/"
+printf '# Empty policy by default. Add operator-approved domains.\n' > "$tmp/config/domains.txt"
+mkdir -p bin/releases
+archive="bin/releases/smartdns-gateway-dev-linux-$arch.tar.gz"
+tar -czf "$archive" -C "$tmp" .
+sha256sum "$archive" > "$archive.sha256"

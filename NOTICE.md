@@ -1,0 +1,5 @@
+# Provenance and third-party notices
+
+The Go/Caddy implementation was independently developed for the user's private DNS prototype. Inspiration: [Sajad Abdollahi's tutorial](https://sajadabdollahi.ir/posts/bypass-sanctions/) and its linked [dns-forwarder repository](https://github.com/JulyWitch/dns-forwarder). The linked repository did not visibly provide a license; no tutorial nginx/dnsmasq configuration or source is intentionally distributed here. The original operational catalog is kept local pending independent provenance/compatibility review.
+
+The pinned Linux binaries embed Go 1.27.5, `github.com/miekg/dns v1.1.74` (BSD-3-Clause), `github.com/inetaf/tcpproxy` at c159a6051109 (Apache-2.0), `golang.org/x/net v0.64.0` and `golang.org/x/sys v0.50.0` (BSD-style). Their exact notices are in third_party/. Recheck these against `go version -m` whenever changing dependencies. Caddy remains an independently distributed pinned upstream image, not repackaged in this runtime. Project source is licensed under Apache-2.0.

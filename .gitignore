@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+credentials.txt
+bin/
+*.exe
+*.tar.gz
+*.log
+*.key
+*.pem
+coverage.out
+
+coverage
+examples/domains.local.txt

@@ -1,0 +1,8 @@
+# Development verification (2026-12-31)
+
+- Windows: 15 top-level regression tests passed (including subtests, real loopback TCP/UDP bootstrap and inactive negative controls, and DoH GET/POST wire parsing). Initial statement coverage 52.1%; go vet, go mod verify, and JavaScript syntax check passed.
+- Pinned Caddy image: the actual portable configuration validated with fictional values. An isolated HTTP 200 and reverse-proxy 502 exercised the same logging exclusion; neither throwaway credential path was present in logs.
+- Docker: compose configuration, external amd64 runtime image, offline version and config checks passed. No public ports opened for these tests.
+- Linux source audit: initial Go 1.27.3 scan reported GO-2026-7052, GO-2026-7038, and GO-2026-6859. Updated Go to 1.27.5 and x/net to v0.64.0. Linux `go test -race -count=1 ./...`, `go vet ./...`, and official govulncheck v1.11.0 all passed after the upgrade, with scanner result `No vulnerabilities found.` The earlier Windows scan could not access the vulnerability database (HTTP 403); the Linux check reached it.
+
+This is scoped verification, not a penetration test or a guarantee of security. Full end-to-end DNS/DoT/HTTPS relay test on the new version, public release/license selection, independent review, and actual CI run on GitHub are still pending. The existing operational deployment was not changed by this development work.
