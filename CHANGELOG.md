@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (0.7.1 development)
+## Unreleased (0.7.2 development)
+
+- Distinguish browser DNS detection from network activation; add a separate unique manual system DNS test and retry after activation. No inferred connected state without a resolver-observed probe.
+- Searchable quick-add/remove domain rule drafts and per-device selection controls, retaining explicit revision-checked save.
+- Short-lived opaque admin browser sessions with Secure, HttpOnly, SameSite=Strict cookies, exact Origin protection on state-changing requests, bounded memory, login rate limits, inactivity/absolute expiration and server-side sign-out. CLI bearer auth remains supported.
+
+## 0.7.1 development
 
 - Complete Next.js static migration of connection portal and independent administrator dashboard, both bilingual. Preserves Go backend, genuine probe, device and policy controls, audit, revision conflict handling, privacy constraints and existing /admin.html URL.
 - Pinned external Node build, strict CSP-compatible local assets and frontend notices, static release layout verification, browser CI smoke tests. No Node runtime in Docker.

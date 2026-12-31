@@ -31,13 +31,13 @@ Visit `https://YOUR_DNS_HOST/admin.html`. Use the independent admin credential; 
 - State is a single schema-versioned JSON file. The API validates both catalogs and all credential digests before writing an atomic replacement. A revision check prevents stale edits, and an exclusive writer lock plus disk-state comparison prevents overwriting out-of-band changes through the supported API. Run only one resolver writer per state directory.
 - A failed save does not alter runtime policy or device credentials. An interrupted filesystem sync after the atomic rename is logged as a generic durability warning. Keep protected backups off-host and test restoration.
 - If the API reports a state lock, verify no writer is running before removing a stale `state.json.lock`. If disk contents changed unexpectedly, inspect the private file and restore a known-good copy or deliberately restart after offline validation. Never modify state concurrently by hand.
-- Snapshot/status endpoints need the independent bearer token, never a URL token. JSON-only writes have size, revision and rate limits. Browser requests do not use cookies, local storage or analytics. Foreign Origin headers are rejected; absence of Origin supports authenticated CLI clients.
+- Snapshot/status endpoints require an authenticated opaque admin session or independent bearer token, never a URL token. JSON-only writes have size, revision and rate limits. The browser uses a Secure HttpOnly SameSite=Strict host-only cookie, no raw code persisted in cookies, URL or local/session storage; the input clears on submit. Cookie-authenticated writes, login and logout require the exact HTTPS Origin. Foreign Origin headers are rejected; absence of Origin supports authenticated CLI bearer clients.
 - State holds credential digests, operator-chosen IDs, policy rules and up to 200 configuration audit events (UTC time, revision, action and affected device ID). No DNS queries, client IPs, plaintext device codes or admin credential are recorded there. The audit is an operator history, not tamper-proof security evidence. Backups contain sensitive hashes and may contain private policy; never commit or publish them.
 - Use only authorized networks and service access; DNS or selective relay routing does not grant platform/account/region eligibility. Keep the independent administrator code private, use a trusted HTTPS connection and disconnect afterwards.
 
 ## API
 
-All endpoints require the independent `Authorization: Bearer ADMIN_CODE` header. The snapshot is `GET /api/admin/management`. Writes require `Content-Type: application/json` and the current snapshot revision.
+Operator calls use the independent `Authorization: Bearer ADMIN_CODE` header. Browser calls use the authenticated session cookie. The snapshot is `GET /api/admin/management`. Writes require `Content-Type: application/json` and the current snapshot revision.
 
 - `POST /api/admin/management/device`: `{"revision":1,"action":"add","id":"phone"}` (also `rotate` or `revoke`).
 - `PUT /api/admin/management/policy`: `{"revision":2,"domains":["example.com"],"directHosts":["www.example.com"]}`.

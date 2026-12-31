@@ -62,14 +62,25 @@ test('unobserved probe never shows connected',async({page,request})=>{
  await installDNSObservation(page,request);
  await page.goto('/');
  await expect.poll(async()=> (await (await request.get('/__fixture/probes')).json()).requests,{message:'Browser must attempt the probe even without DNS observation',timeout:8000}).toBeGreaterThan(0);
- await expect(page.locator('#status')).toHaveText('Private DNS not detected',{timeout:15000});
+ await expect(page.locator('#status')).toHaveText('Browser DNS not confirmed',{timeout:15000});
  expect(errors).toEqual([]);
 });
 test('admin device lifecycle, one-time codes, policy stale draft and logout',async({page,request})=>{
  const errors=detectErrors(page);
  await login(page);
- await expect(page.locator('#version')).toHaveText('0.7.1-dev');
+ await expect(page.locator('#version')).toHaveText('0.7.2-dev');
+ const session=await page.context().cookies();
+ const cookie=session.find(x=>x.name==='__Host-smartdns-admin');
+ expect(cookie).toBeTruthy();expect(cookie.httpOnly).toBe(true);expect(cookie.secure).toBe(true);expect(cookie.sameSite).toBe('Strict');expect(cookie.value).not.toBe(admin);
+ await page.reload();await expect(page.locator('#dashboard')).toBeVisible();
+ await expect(page.locator('#signin')).toHaveCount(0);
  await expect(page.getByText('HTTP rate limits',{exact:true})).toBeVisible();
+ await page.locator('#rule-value').fill('new.example.org');await page.locator('#rule-add').click();
+ await expect(page.locator('#domainRules')).toHaveValue('example.org\nnew.example.org');
+ await page.locator('#rule-search').fill('new.example.org');
+ await page.getByRole('button',{name:'Remove from draft',exact:true}).click();
+ await expect(page.locator('#domainRules')).toHaveValue('example.org');
+ await page.locator('#rule-search').fill('');
  await page.locator('#deviceId').fill('laptop');
  await page.locator('#deviceSubmit').click();
  await expect(page.locator('#deviceRows')).toContainText('laptop');
@@ -98,6 +109,8 @@ test('admin device lifecycle, one-time codes, policy stale draft and logout',asy
  expect(JSON.stringify(storage)).not.toContain(admin);expect(JSON.stringify(storage)).not.toContain('c'.repeat(64));
  await page.locator('#logout').click();
  await expect(page.locator('#signin')).toBeVisible();await expect(page.locator('#dashboard')).toHaveCount(0);
+ await page.reload();await expect(page.locator('#signin')).toBeVisible();await expect(page.locator('#dashboard')).toHaveCount(0);
+ expect((await page.context().cookies()).some(x=>x.name==='__Host-smartdns-admin')).toBe(false);
  expect(errors).toEqual([]);
 });
 test('read-only managed and legacy administration preserve status',async({page,request})=>{
@@ -107,4 +120,22 @@ test('read-only managed and legacy administration preserve status',async({page,r
  await page.locator('#logout').click();await request.post('/__fixture/legacy');await login(page);
  await expect(page.locator('#dashboard')).toBeVisible();await expect(page.locator('#management')).toHaveCount(0);
  await expect(page.locator('#operatorHint')).toBeVisible();
+});
+
+test('browser DNS not confirmed can independently verify system DNS',async({page,request})=>{
+ const errors=detectErrors(page);
+ await installDNSObservation(page,request);
+ await page.goto('/');
+ await expect(page.locator('#status')).toHaveText('Browser DNS not confirmed',{timeout:20000});
+ await request.post('/__fixture/observe');
+ await page.locator('#system-check').click();
+ await expect(page.locator('#system-instructions')).toBeVisible();
+ await expect(page.locator('#status')).toHaveText('Waiting for system DNS…');
+ const command=await page.locator('#system-instructions pre').textContent();
+ const token=/nslookup ([a-f0-9]{32})\.probe\.localhost/.exec(command)?.[1];
+ expect(token).toBeTruthy();
+ // Observation is synthetic here, matching the separate resolver fixture.
+ await request.post('/__fixture/mark',{data:{token}});
+ await expect(page.locator('#status')).toHaveText('System DNS confirmed');
+ expect(errors).toEqual([]);
 });

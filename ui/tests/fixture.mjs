@@ -1,12 +1,13 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const root=path.resolve('../site');
 const admin='e'.repeat(64), activation='a'.repeat(64);
 let state;
 function reset(){
- state={active:false,revision:1,domains:['example.org'],directHosts:['www.example.org'],devices:['phone'],writes:true,managed:true,audit:[{revision:1,action:'initialize',at:'2026-01-01T00:00:00Z'}],counter:0,probes:new Map(),observe:false,probeRequests:0};
+ state={active:false,revision:1,domains:['example.org'],directHosts:['www.example.org'],devices:['phone'],writes:true,managed:true,audit:[{revision:1,action:'initialize',at:'2026-01-01T00:00:00Z'}],counter:0,probes:new Map(),observe:false,probeRequests:0,sessions:new Set()};
 }
 reset();
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
@@ -30,8 +31,27 @@ http.createServer(async(req,res)=>{
   if(p==='/api/probe'&&req.method==='POST'){let token=(++state.counter).toString(16).padStart(32,'0');state.probes.set(token,false);return json(res,200,{token});}
   if(p==='/api/probe')return json(res,200,{connected:state.probes.get(url.searchParams.get('token'))===true});
   if(p.startsWith('/api/admin/')){
-   if(req.headers.authorization!=='Bearer '+admin)return json(res,401,{error:'unauthorized'});
-   if(p==='/api/admin/status')return json(res,200,{version:'0.7.1-dev',uptime:3600,deviceMode:true,devices:state.devices.map(id=>({id,active:false,expiresIn:0})),activeNetworks:1,activeRelays:2,domainRules:state.domains.length,upstreamMode:'tcp-tls',upstreamSuccesses:10,upstreamFailures:0,httpRateLimited:0,probeRateLimited:0,activationRateLimited:0,queries:10,cache:{hits:3,misses:7,capacity:128,entries:4}});
+   const origin=process.env.SMARTDNS_BROWSER_BASE_URL || 'https://localhost:32120';
+   const cookie=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('__Host-smartdns-admin='))?.split('=')[1];
+   if(p==='/api/admin/session'){
+    if(req.headers.origin!==origin)return json(res,403,{error:'origin'});
+    if(req.method==='POST'){
+     const b=await body(req);if(b.code!==admin)return json(res,401,{error:'unauthorized'});
+     if(cookie)state.sessions.delete(cookie);
+     const session=crypto.randomBytes(32).toString('hex');state.sessions.add(session);
+     res.setHeader('Set-Cookie','__Host-smartdns-admin='+session+'; Path=/; Secure; HttpOnly; SameSite=Strict');
+     return json(res,200,{ok:true});
+    }
+    if(req.method==='DELETE'){
+     state.sessions.delete(cookie);res.setHeader('Set-Cookie','__Host-smartdns-admin=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');
+     return json(res,200,{ok:true});
+    }
+   }
+   if(req.headers.authorization!=='Bearer '+admin){
+    if(!cookie||!state.sessions.has(cookie))return json(res,401,{error:'unauthorized'});
+    if(req.method!=='GET'&&req.headers.origin!==origin)return json(res,403,{error:'origin'});
+   }
+   if(p==='/api/admin/status')return json(res,200,{version:'0.7.2-dev',uptime:3600,deviceMode:true,devices:state.devices.map(id=>({id,active:false,expiresIn:0})),activeNetworks:1,activeRelays:2,domainRules:state.domains.length,upstreamMode:'tcp-tls',upstreamSuccesses:10,upstreamFailures:0,httpRateLimited:0,probeRateLimited:0,activationRateLimited:0,queries:10,cache:{hits:3,misses:7,capacity:128,entries:4}});
    if(!state.managed)return json(res,404,{error:'not enabled'});
    if(p==='/api/admin/management')return json(res,200,{revision:state.revision,writeEnabled:state.writes,domains:state.domains,directHosts:state.directHosts,devices:state.devices,audit:state.audit});
    if(!state.writes)return json(res,403,{error:'read only'});

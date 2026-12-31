@@ -12,6 +12,7 @@ export default function Portal() {
   const [access, setAccess] = useState('accessUnknown');
   const [probe, setProbe] = useState('checking');
   const [checking, setChecking] = useState(false);
+  const [manualToken,setManualToken]=useState('');
   const [activation, setActivation] = useState(null);
   const [activating, setActivating] = useState(false);
   const probeRef = useRef(null), activateRef = useRef(null), accessRef = useRef(null);
@@ -23,15 +24,15 @@ export default function Portal() {
       if (!ctrl.signal.aborted) setAccess(result.active === true ? 'accessActive' : 'accessInactive');
     } catch { if (!ctrl.signal.aborted) setAccess('accessUnavailable'); }
   }, []);
-  const runProbe = useCallback(async () => {
+  const runProbe = useCallback(async (manual=false) => {
     probeRef.current?.abort();
     const ctrl = new AbortController(); probeRef.current = ctrl;
-    setChecking(true); setProbe('checking');
+    setChecking(true); setProbe(manual?'systemChecking':'checking'); setManualToken('');
     try {
-      const result = await checkConnection(ctrl.signal);
-      if (!ctrl.signal.aborted) setProbe(result ? 'connected' : 'notDetected');
+      const result = await checkConnection(ctrl.signal,{manual,onToken:setManualToken});
+      if (!ctrl.signal.aborted) setProbe(result ? (manual?'systemConnected':'connected') : (manual?'systemNotDetected':'notDetected'));
     } catch { if (!ctrl.signal.aborted) setProbe('unavailable'); }
-    finally { if (!ctrl.signal.aborted) { setChecking(false); refreshAccess(); } }
+    finally { if (!ctrl.signal.aborted) { setChecking(false); setManualToken(''); refreshAccess(); } }
   }, [refreshAccess]);
   useEffect(() => {
     const ctrl = new AbortController();
@@ -53,21 +54,25 @@ export default function Portal() {
     setActivating(true); setActivation('activating');
     try {
       await api('/api/activate', { method: 'POST', body: { code }, signal: ctrl.signal });
-      if (!ctrl.signal.aborted) { setActivation('activationSuccess'); refreshAccess(); }
+      if (!ctrl.signal.aborted) { setActivation('activationSuccess'); refreshAccess(); runProbe(); }
     } catch (error) {
       if (!ctrl.signal.aborted) setActivation(error.status === 429 ? 'activationRate' : error.status ? 'activationFailed' : 'networkError');
     } finally { if (!ctrl.signal.aborted) setActivating(false); }
   }
-  const stateClass = probe === 'connected' ? 'is-good' : probe === 'checking' ? 'is-checking' : 'is-bad';
+  const stateClass = ['connected','systemConnected'].includes(probe) ? 'is-good' : ['checking','systemChecking','notDetected'].includes(probe) ? 'is-checking' : 'is-bad';
   return <><Head><title>SmartDNS Gateway | Connection check</title><meta name="description" content="Verify your private DNS connection." /></Head>
     <main className="shell portal">
       <Header title={t.title} subtitle={t.subtitle} link="/admin.html" linkLabel={t.admin} language={language} toggle={toggle}/>
       <section className={'panel hero ' + stateClass} aria-labelledby="status">
         <p className="eyebrow">{t.connection}</p>
-        <div className="status-ring" aria-hidden="true">{probe === 'connected' ? '✓' : probe === 'checking' ? '…' : '!'}</div>
+        <div className="status-ring" aria-hidden="true">{['connected','systemConnected'].includes(probe) ? '✓' : ['checking','systemChecking'].includes(probe) ? '…' : '!'}</div>
         <h2 id="status" role="status">{t[probe]}</h2><p className="muted hero-detail">{t[probe + 'Detail']}</p>
-        <button id="check" className="button" type="button" disabled={checking} onClick={runProbe}>{checking ? t.testing : t.test}</button>
+        <button id="check" className="button" type="button" disabled={checking} onClick={()=>runProbe()}>{checking ? t.testing : t.test}</button>
         <p id="access" className="access-indicator" role="status">{t[access]}</p>
+        <p className="muted">{t.distinction}</p>
+        <div className="actions"><button id="system-check" className="button secondary" type="button" onClick={()=>runProbe(true)}>{t.systemTest}</button></div>
+        {manualToken&&<div className="one-time" id="system-instructions"><p>{t.systemInstructions}</p><pre dir="ltr">nslookup {manualToken}.probe.{window.location.hostname}</pre><CopyButton value={'nslookup '+manualToken+'.probe.'+window.location.hostname} label={t.copy} copied={t.copied}/><p className="muted">{t.nxdomain}</p></div>}
+
       </section>
       <section className="endpoint-grid" aria-label="DNS configuration">
         {[['address', t.serverAddress, t.addressHint], ['hostname', t.serverHostname, t.hostnameHint]].map(([key,label,hint]) =>

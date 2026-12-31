@@ -31,7 +31,8 @@ type service struct {
 	domain                                                         string
 	leaseTTL                                                       time.Duration
 	httpPublic, httpDoH, httpAdmin                                 sourceBudget
-	probeCreation, activationAttempts                              sourceBudget
+	probeCreation, activationAttempts, adminLoginAttempts          sourceBudget
+	adminSessions                                                  adminSessionStore
 	httpRateLimited, probeRateLimited, activationRateLimited       atomic.Uint64
 	certCache                                                      certificateCache
 	domains                                                        []string

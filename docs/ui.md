@@ -44,12 +44,17 @@ state feedback and ordinary language-appropriate labels.
 The portal generates a new probe, verifies its initial unmarked state and
 then requests the unique DNS name with no credentials. It reports connected
 only once the real gateway API confirms that exact probe was observed.
-Network activation remains an explicit form submission.
+Network activation remains an explicit form submission. Browser detection and active network access are distinct. If a browser suppresses the probe or uses a separate DNS provider, use the manual system DNS test, copy the one-time nslookup command, and run it using the configured system resolver within 45 seconds. NXDOMAIN is expected; only the token observed by the resolver yields a confirmed system result.
 
-Administration keeps its bearer token in a page-local React ref, never a URL,
-cookie, local/session storage or prerendered HTML. Password fields clear on
+Administration sends the independent code once over HTTPS and uses an opaque
+Secure, HttpOnly, SameSite=Strict host-only browser session, not a local token
+or browser storage. Refreshes resume the session. A successful sign-out
+revokes it server-side; sessions expire at 30 minutes idle or eight hours
+absolute and are cleared on resolver restart. The server stores only hashed
+session identifiers, and cookie-authenticated writes require the exact HTTPS
+Origin. CLI bearer authentication remains supported. Password fields clear on
 submission; newly generated device codes are shown once in memory and cleared
-on disconnect, page navigation or the next mutation. Configuration writes
+on sign-out, page navigation or the next mutation. Configuration writes
 use the same revision, conflict and confirmation rules as the Go API; a stale
 draft is retained and cannot overwrite a newer revision. Read-only and legacy
 configuration remain usable. All user-supplied strings are React-escaped.

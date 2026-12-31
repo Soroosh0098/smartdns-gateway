@@ -2,8 +2,48 @@
 
 0.1: portable configuration, safe default empty catalog, separate access/DoH credentials, bounded listeners, tests, external build, deployment documentation, clean Git repository. Before tag: end-to-end testing against isolated DNS/TLS fixtures and Caddy, dependency vulnerability/license review, source and Git secret review, confirm release permissions and naming.
 
-0.2 core implemented: bounded DNS cache, TTL/negative-cache handling, TLS-authenticated configurable upstreams, individual device access/revocation through a local CLI and live reload. Optional independent admin authentication and bilingual read-only aggregate dashboard now implemented. 0.3 preview adds explicitly authorized transactional dashboard editing. 0.4 preview adds validated offline migration, private backup and restore-candidate commands with compiled CLI verification. 0.5 preview adds separately built cross-platform client transport diagnostics with real positive/negative protocol fixtures. 0.6 preview adds verified immutable release staging and isolated package/state/image rollback rehearsal. 0.7 preview hardens request fairness, credential handling, connection limits and certificate caching. 0.7.1 migrates both interfaces to a static Next.js export with bilingual, RTL-aware pages and browser regression coverage. Next: 0.8 operations and observability, 0.9 release engineering, then physical device and independent live deployment validation and external security/release review.
+0.2 core implemented: bounded DNS cache, TTL/negative-cache handling, TLS-authenticated configurable upstreams, individual device access/revocation through a local CLI and live reload. Optional independent admin authentication and bilingual read-only aggregate dashboard now implemented. 0.3 preview adds explicitly authorized transactional dashboard editing. 0.4 preview adds validated offline migration, private backup and restore-candidate commands with compiled CLI verification. 0.5 preview adds separately built cross-platform client transport diagnostics with real positive/negative protocol fixtures. 0.6 preview adds verified immutable release staging and isolated package/state/image rollback rehearsal. 0.7 preview hardens request fairness, credential handling, connection limits and certificate caching. 0.7.1 migrates both interfaces to a static Next.js export with bilingual, RTL-aware pages and browser regression coverage. 0.7.2 improves browser/system probe distinction and admin session renewal. Next: 0.8 administration, operations and observability; 0.9 release engineering, followed by physical device and independent live deployment validation and external security/release review.
 
 1.0: dual-stack evaluation, tested cross-platform clients, documented compatibility, externally compiled multi-architecture releases, image publishing and tested rollback.
 
 - Management preview: opt-in transactional device/policy controls and bounded configuration audit implemented; production migration, independent security review and usability testing remain separate.
+
+## Administration and operational roadmap (proposed)
+
+1. **Users and devices.** Operator-assigned devices, labels, enabled/disabled state,
+   lease duration and active access revocation; explicit exact public static IPv4
+   grants per approved device, persistent only until removal or optional expiry.
+   Never self-authorize an arbitrary IP, allow all addresses, or share client
+   secrets across devices. Changing/revoking a grant must close its relays and
+   prevent new DNS requests; migration and backup restore must preserve that
+   decision and existing roaming credentials. Record bounded admin actions,
+   not user browsing history. Add roles and individual admin accounts before
+   multi-admin operation.
+2. **Policy editor.** Search, add, remove, preview, validate and atomically
+   commit domain rules. Explicit actions: direct exact host, direct suffix,
+   selected TLS relay suffix, deny. The safe default remains direct DNS; direct
+   suffixes such as a country-code domain may be configured without enabling
+   a blanket relay. Explicit precedence, portal protections, no arbitrary
+   upstream addresses, no TLS interception. Test overlap and DNS/cache behavior
+   and provide revision history/rollback before enabling new policy forms.
+3. **Gateway hostnames and certificates.** Separate service hostnames from
+   destination routing rules. Add a validated configuration preview for DNS
+   ownership, A records, certificate expiry, SAN/chain/key compatibility and
+   ACME renewal. Prefer automatic Caddy certificates. Custom certificate
+   installation/rotation must stage protected keys and use a narrowly scoped
+   local operator action with validation and rollback; never mount the Docker
+   socket or give the web process root shell execution. Verify the replacement
+   hostname, existing client compatibility and certificate readiness before
+   any live switch. Do not let browser uploads overwrite live certificates.
+4. **Operations and recovery.** Health and aggregated rates, bounded audit,
+   resource and certificate expiry alerts, independent encrypted configuration
+   backups and tested restore; distinguish managed snapshot from full host
+   recovery (private environment, admin access and Caddy data). Test a revoked
+   device after backup and reconcile before restored service activation.
+5. **Compatibility and release engineering.** Build externally, publish
+   signed/checksummed architectures, test exact predecessor and rollback,
+   maintain the lightweight scratch runtime and static Next.js export.
+
+Each phase is an incremental preview, not a claim that the listed features
+are already available. No current live hostname, certificate, lease limits or
+policy is changed by this roadmap.

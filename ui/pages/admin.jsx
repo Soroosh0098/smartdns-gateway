@@ -19,11 +19,11 @@ function Metrics({ status, language, t }) {
   for (const [label,key] of [['httpLimited','httpRateLimited'],['probeLimited','probeRateLimited'],['activationLimited','activationRateLimited']]) if(typeof status[key]==='number') metrics.push([label,num(status[key])]);
   return <section className="metrics" id="metrics" aria-label={t.status}>{metrics.map(([k,v])=><article className="panel metric" key={k}><span className="metric-label">{t[k]}</span><strong className="metric-value" dir="ltr">{v}</strong></article>)}</section>;
 }
-function Devices({ status, managed, language, t }) {
+function Devices({ status, managed, language, t, onSelect, writeDisabled }) {
   const num = n => new Intl.NumberFormat(language).format(n);
   const duration = seconds => { const h=Math.floor(seconds/3600),m=Math.floor((seconds%3600)/60);return language==='fa'?num(h)+' ساعت '+num(m)+' دقیقه':num(h)+'h '+num(m)+'m'; };
   return <section className="panel"><div className="section-heading"><div><h2>{t.devices}</h2><p id="deviceMode" className="muted">{t[status.deviceMode?'managed':'legacy']}</p></div><span className="badge">{num(status.devices.length)}</span></div>
-    <div className="table-wrap"><table><thead><tr><th scope="col">{t.device}</th><th scope="col">{t.status}</th><th scope="col">{t.expires}</th></tr></thead><tbody id="deviceRows">{status.devices.length ? status.devices.map(d=><tr key={d.id}><td dir="ltr">{d.id}</td><td><span className={'device-status '+(d.active?'active':'')}>{t[d.active?'active':'inactive']}</span></td><td>{d.active?duration(d.expiresIn):'—'}</td></tr>):<tr><td colSpan={3}>{t.none}</td></tr>}</tbody></table></div>
+    <div className="table-wrap"><table><thead><tr><th scope="col">{t.device}</th><th scope="col">{t.status}</th><th scope="col">{t.expires}</th>{managed&&<th scope="col">{t.actions}</th>}</tr></thead><tbody id="deviceRows">{status.devices.length ? status.devices.map(d=><tr key={d.id}><td dir="ltr">{d.id}</td><td><span className={'device-status '+(d.active?'active':'')}>{t[d.active?'active':'inactive']}</span></td><td>{d.active?duration(d.expiresIn):'—'}</td>{managed&&<td><button className="button secondary" type="button" disabled={writeDisabled} onClick={()=>onSelect(d.id)}>{t.selectDevice}</button></td>}</tr>):<tr><td colSpan={managed?4:3}>{t.none}</td></tr>}</tbody></table></div>
     {!managed && <p className="muted" id="operatorHint">{t.operator}</p>}
   </section>;
 }
@@ -36,19 +36,29 @@ export default function Admin() {
   const [message,setMessage] = useState(''), [manageMessage,setManageMessage] = useState('');
   const [updated,setUpdated] = useState(null);
   const [deviceId,setDeviceId] = useState(''), [deviceAction,setDeviceAction] = useState('add');
-  // The bearer exists only in a ref in this page, not cookies/storage/URL/HTML.
-  const tokenRef = useRef(''), operation = useRef(null);
-  const disconnect = useCallback(() => {
-    operation.current?.abort(); operation.current = null; tokenRef.current='';
+  const operation = useRef(null);
+  const [logoutPending,setLogoutPending]=useState(false);
+  const [ruleType,setRuleType]=useState('domains'),[ruleValue,setRuleValue]=useState(''),[ruleSearch,setRuleSearch]=useState(''),[ruleFeedback,setRuleFeedback]=useState('');
+  const clearPrivate = useCallback(() => {
+    operation.current?.abort(); operation.current = null;
     setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setBusy(false); setConflicted(false);
-    setDeviceId(''); setDeviceAction('add'); setMessage(''); setManageMessage(''); setUpdated(null);
+    setDeviceId(''); setDeviceAction('add'); setMessage(''); setManageMessage(''); setUpdated(null);setRuleType('domains');setRuleValue('');setRuleSearch('');setRuleFeedback('');
   }, []);
+  // Refreshes and navigation use the opaque cookie; only sensitive one-time
+  // codes and drafts are discarded on page hide. Logout is explicit.
   useEffect(()=>{
-    const onPageShow = event => { if (event.persisted) disconnect(); };
-    window.addEventListener('pagehide',disconnect);
+    async function resume() {
+      const ctrl=begin();if(!ctrl)return;
+      try{await snapshot(ctrl);}
+      catch(error){if(current(ctrl)&&error.status!==401&&error.status!==404)setMessage('resumeFailed');}
+      finally{finish(ctrl);}
+    }
+    const onPageShow = event => { if (event.persisted) resume(); };
+    window.addEventListener('pagehide',clearPrivate);
     window.addEventListener('pageshow',onPageShow);
-    return ()=>{window.removeEventListener('pagehide',disconnect);window.removeEventListener('pageshow',onPageShow);operation.current?.abort();operation.current=null;tokenRef.current='';};
-  },[disconnect]);
+    resume();
+    return ()=>{window.removeEventListener('pagehide',clearPrivate);window.removeEventListener('pageshow',onPageShow);operation.current?.abort();operation.current=null;};
+  },[clearPrivate]);
   function begin() {
     if(operation.current) return null;
     const ctrl = new AbortController(); operation.current=ctrl;setBusy(true);return ctrl;
@@ -56,12 +66,11 @@ export default function Admin() {
   function finish(ctrl) { if(operation.current===ctrl){operation.current=null;setBusy(false);} }
   function current(ctrl) { return operation.current===ctrl && !ctrl.signal.aborted; }
   async function snapshot(ctrl,{resetDraft=false}={}) {
-    const token=tokenRef.current;
-    const nextStatus=await api('/api/admin/status',{token,signal:ctrl.signal});
+    const nextStatus=await api('/api/admin/status',{signal:ctrl.signal});
     if(!nextStatus.cache || !Array.isArray(nextStatus.devices)) throw Error('status');
     let nextManaged=null;
     try {
-      nextManaged=await api('/api/admin/management',{token,signal:ctrl.signal});
+      nextManaged=await api('/api/admin/management',{signal:ctrl.signal});
       if(!Array.isArray(nextManaged.domains)||!Array.isArray(nextManaged.directHosts)||!Array.isArray(nextManaged.audit)||!Number.isSafeInteger(nextManaged.revision))throw Error('management');
     }catch(error){if(error.status!==404)throw error;}
     if(!current(ctrl))return;
@@ -75,22 +84,22 @@ export default function Admin() {
     const input=event.currentTarget.elements.secret; const code=input.value.trim();input.value='';
     if(!/^[a-f0-9]{64}$/.test(code)){setMessage('bad');return;}
     const ctrl=begin();if(!ctrl)return;
-    tokenRef.current=code;setMessage('');
-    try{await snapshot(ctrl);}
-    catch{if(current(ctrl)){disconnect();setMessage('bad');}}
+    setMessage('');
+    try{await api('/api/admin/session',{method:'POST',body:{code},signal:ctrl.signal});if(current(ctrl)){setLogoutPending(false);await snapshot(ctrl);}}
+    catch{if(current(ctrl)){clearPrivate();setMessage('bad');}}
     finally{finish(ctrl);}
   }
   async function refresh() {
-    if(!tokenRef.current)return;const ctrl=begin();if(!ctrl)return;setManageMessage('');
+    if(!status)return;const ctrl=begin();if(!ctrl)return;setManageMessage('');
     try{await snapshot(ctrl);}
-    catch(error){if(current(ctrl)){if(error.status===401){disconnect();setMessage('bad');}else{setConflicted(true);setManageMessage('manageFailed');}}}
+    catch(error){if(current(ctrl)){if(error.status===401){clearPrivate();setMessage('sessionExpired');}else{setConflicted(true);setManageMessage('manageFailed');}}}
     finally{finish(ctrl);}
   }
   async function modify(path,method,payload) {
     if(!managed?.writeEnabled||conflicted)return;
     const ctrl=begin();if(!ctrl)return;setCodes(null);setManageMessage('');
     try{
-      const data=await api('/api/admin/management'+path,{token:tokenRef.current,method,body:payload,signal:ctrl.signal});
+      const data=await api('/api/admin/management'+path,{method,body:payload,signal:ctrl.signal});
       if(!current(ctrl))return;
       if(data.revision!==payload.revision+1)throw Error('revision');
       if(path==='/device'&&payload.action!=='revoke'&&!data.codes)throw Error('codes missing');
@@ -102,24 +111,45 @@ export default function Admin() {
       await snapshot(ctrl,{resetDraft:path==='/policy'});
     }catch(error){
       if(current(ctrl)){
-        if(error.status===401){disconnect();setMessage('bad');}
+        if(error.status===401){clearPrivate();setMessage('sessionExpired');}
         else {setConflicted(true);setManageMessage(error.status===409?'conflict':'manageFailed');}
       }
     }finally{finish(ctrl);}
   }
+  async function logout() {
+    clearPrivate();const ctrl=begin();if(!ctrl)return;
+    try{await api('/api/admin/session',{method:'DELETE',signal:ctrl.signal});if(current(ctrl)){setLogoutPending(false);setMessage('signedOut');}}
+    catch{if(current(ctrl)){setLogoutPending(true);setMessage('logoutFailed');}}
+    finally{finish(ctrl);}
+  }
   const stale=!!managed&&draft.revision!==managed.revision;
   const writeDisabled=busy||conflicted||!managed?.writeEnabled;
   const canSave=!writeDisabled&&!stale;
+  const allRules=['domains','directHosts'].flatMap(kind=>[...new Set(splitRules(draft[kind]))].map(value=>({kind,value})));
+  const filteredRules=allRules.filter(r=>r.value.toLowerCase().includes(ruleSearch.trim().toLowerCase()));
+  function addRule(event){
+    event.preventDefault();if(!canSave)return;
+    const value=ruleValue.trim().toLowerCase().replace(/\.$/,'');
+    if(!value||value.length>253||/\s/.test(value)){setRuleFeedback('ruleInvalid');return;}
+    if(splitRules(draft[ruleType]).some(x=>x.toLowerCase()===value)){setRuleFeedback('ruleDuplicate');return;}
+    setDraft(old=>({...old,[ruleType]:[...splitRules(old[ruleType]),value].join('\n'),dirty:true}));
+    setRuleFeedback('ruleDraft');setRuleValue('');
+  }
+  function removeRule(kind,value){
+    if(!canSave)return;
+    setDraft(old=>({...old,[kind]:splitRules(old[kind]).filter(x=>x!==value).join('\n'),dirty:true}));
+    setRuleFeedback('ruleDraft');
+  }
   const num=n=>new Intl.NumberFormat(language).format(n);
   return <><Head><title>SmartDNS Gateway | Administration</title><meta name="description" content="Private resolver administration."/></Head>
     <main className="shell admin">
       <Header title={t.title} subtitle={t.subtitle} link="/" linkLabel={t.portal} language={language} toggle={toggle}/>
       {!status?<section id="signin" className="panel login-panel"><span className="badge">{t.security}</span><h2>{t.signIn}</h2><p className="muted">{t.signInDetail}</p>
-        <form id="login" onSubmit={login}><label htmlFor="secret">{t.code}</label><div className="row"><input id="secret" name="secret" type="password" maxLength={64} autoComplete="off" spellCheck={false} required dir="ltr"/><button className="button" disabled={busy}>{busy?t.busy:t.connect}</button></div></form><p id="message" role="status" className="muted">{message&&t[message]}</p>
+        <form id="login" onSubmit={login}><label htmlFor="secret">{t.code}</label><div className="row"><input id="secret" name="secret" type="password" maxLength={64} autoComplete="off" spellCheck={false} required dir="ltr"/><button className="button" disabled={busy}>{busy?t.busy:t.connect}</button></div></form><p id="message" role="status" className="muted">{message&&t[message]}</p>{logoutPending&&<button type="button" className="button secondary" onClick={logout} disabled={busy}>{t.retryLogout}</button>}
       </section>:<div id="dashboard">
-        <section className="toolbar"><div className="actions"><span id="version" className="badge" dir="ltr">{status.version}</span><span id="state" className="muted" role="status">{t.updated} {updated&&new Intl.DateTimeFormat(language,{timeStyle:'short'}).format(updated)}</span></div><div className="actions"><button id="refresh" type="button" className="button secondary" disabled={busy} onClick={refresh}>{busy?t.busy:t.refresh}</button><button id="logout" type="button" className="button secondary" onClick={disconnect}>{t.logout}</button></div></section>
+        <section className="toolbar"><div className="actions"><span id="version" className="badge" dir="ltr">{status.version}</span><span id="state" className="muted" role="status">{t.updated} {updated&&new Intl.DateTimeFormat(language,{timeStyle:'short'}).format(updated)}</span></div><div className="actions"><button id="refresh" type="button" className="button secondary" disabled={busy} onClick={refresh}>{busy?t.busy:t.refresh}</button><button id="logout" type="button" className="button secondary" onClick={logout}>{t.logout}</button></div></section>
         <Metrics status={status} t={t} language={language}/>
-        <Devices status={status} managed={managed} t={t} language={language}/>
+        <Devices status={status} managed={managed} t={t} language={language} writeDisabled={writeDisabled} onSelect={id=>{setDeviceId(id);setDeviceAction('rotate');document.getElementById('deviceId')?.focus();}}/>
         {managed&&<section className="panel management" id="management">
           <div className="section-heading"><div><p className="eyebrow">{t.revision} {num(managed.revision)}</p><h2>{t.manageTitle}</h2></div><span id="managedMode" className="badge">{t[managed.writeEnabled?'writeMode':'readOnly']}</span></div>
           <p id="manageMessage" role="status" className="muted">{manageMessage&&t[manageMessage]}{stale&&<span className="warn"> {t.stale}</span>}</p>
@@ -131,6 +161,14 @@ export default function Admin() {
             {[['activation',t.activationLabel,'activationCode'],['doh',t.dohLabel,'dohCode']].map(([key,label,id])=><div key={key}><div className="section-heading"><p>{label}</p><CopyButton value={codes[key]} label={t.copy} copied={t.copied} failed={t.copyFailed}/></div><pre id={id} dir="ltr">{codes[key]}</pre></div>)}
             <button type="button" className="button secondary" id="clearCodes" onClick={()=>setCodes(null)}>{t.clear}</button>
           </div>}
+          <section aria-labelledby="rules-heading" className="rule-editor">
+            <h3 id="rules-heading">{t.policyEditor}</h3><p className="muted">{t.ruleEditorDetail}</p>
+            <form onSubmit={addRule}><label htmlFor="rule-value">{t.ruleDomain}</label><div className="row"><input id="rule-value" value={ruleValue} onChange={e=>setRuleValue(e.target.value)} dir="ltr" maxLength={253} spellCheck={false} disabled={!canSave} required/><select aria-label={t.ruleAction} id="rule-type" value={ruleType} onChange={e=>setRuleType(e.target.value)} disabled={!canSave}><option value="domains">{t.relaySuffix}</option><option value="directHosts">{t.directExact}</option></select><button id="rule-add" className="button secondary" disabled={!canSave}>{t.addRule}</button></div></form>
+            <p className="muted" role="status">{ruleFeedback&&t[ruleFeedback]}</p>
+            <label htmlFor="rule-search">{t.searchRules}</label><input id="rule-search" value={ruleSearch} onChange={e=>setRuleSearch(e.target.value)} dir="ltr"/>
+            <p className="muted">{num(Math.min(filteredRules.length,40))} / {num(filteredRules.length)}</p>
+            <div className="table-wrap"><table><thead><tr><th scope="col">{t.ruleDomain}</th><th scope="col">{t.ruleAction}</th><th scope="col">{t.actions}</th></tr></thead><tbody>{filteredRules.slice(0,40).map(r=><tr key={r.kind+':'+r.value}><td dir="ltr">{r.value}</td><td>{r.kind==='domains'?t.relaySuffix:t.directExact}</td><td><button type="button" className="button secondary" disabled={!canSave} onClick={()=>removeRule(r.kind,r.value)}>{t.removeRule}</button></td></tr>)}</tbody></table></div>
+          </section>
           <form id="policyForm" onSubmit={e=>{e.preventDefault();if(!canSave||!window.confirm(t.confirmPolicy))return;modify('/policy','PUT',{revision:draft.revision,domains:splitRules(draft.domains),directHosts:splitRules(draft.directHosts)});}}>
             <label htmlFor="domainRules">{t.domainsLabel}</label><textarea id="domainRules" rows={7} spellCheck={false} dir="ltr" value={draft.domains} disabled={writeDisabled} onChange={e=>setDraft(old=>({...old,domains:e.target.value,dirty:true}))}/>
             <label htmlFor="directRules">{t.directLabel}</label><textarea id="directRules" rows={5} spellCheck={false} dir="ltr" value={draft.directHosts} disabled={writeDisabled} onChange={e=>setDraft(old=>({...old,directHosts:e.target.value,dirty:true}))}/>

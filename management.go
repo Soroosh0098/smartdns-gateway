@@ -198,18 +198,14 @@ func initializeManaged(path string) error {
 }
 
 func (s *service) adminCredentialValid(r *http.Request) bool {
-	if s.adminHash == ([32]byte{}) {
-		return false
-	}
-	code, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	return ok && matchToken(code, s.adminHash)
+	return s.adminAuthenticated(r, false)
 }
 func (s *service) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
 	if s.adminHash == ([32]byte{}) {
 		http.NotFound(w, r)
 		return false
 	}
-	if !s.adminCredentialValid(r) {
+	if !s.adminAuthenticated(r, true) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="SmartDNS administration"`)
 		http.Error(w, "unauthorized", 401)
 		return false
