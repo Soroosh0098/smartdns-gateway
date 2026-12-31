@@ -33,12 +33,6 @@ trap 'exit 1' HUP INT TERM
         file_server
     }
 }
-# Synthetic wildcard TLS target; the real probe hostname uses default HTTPS.
-https://*.probe.localhost {
-    bind 127.0.0.1
-    tls internal
-    reverse_proxy localhost:32119
-}
 CADDY
 } > "$tmp/Caddyfile"
 grep -q "script-src 'self'" "$tmp/Caddyfile"

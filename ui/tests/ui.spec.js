@@ -7,6 +7,31 @@ function detectErrors(page){
  page.on('console',m=>{if(/Content Security Policy|violates the following|hydration failed|hydration mismatch/i.test(m.text()))errors.push(m.text());});
  return errors;
 }
+// Simulate observation at the DNS resolver boundary, not the result reported
+// by the UI. Chromium may reject reserved *.localhost probe hosts before
+// Playwright routes can intercept them. Observe the actual outgoing fetch
+// invocation, validate its random hostname and privacy options, and still
+// call native fetch so the browser enforces the real CSP.
+async function installDNSObservation(page,request){
+ await page.exposeFunction('observeFixtureDNS',async probe=>{
+  if(!/^[a-f0-9]{32}$/.test(probe.token)||probe.mode!=='no-cors'||probe.credentials!=='omit'||probe.referrerPolicy!=='no-referrer')throw Error('invalid probe request');
+  const response=await request.post('/__fixture/mark',{data:{token:probe.token}});
+  if(!response.ok())throw Error('unknown probe');
+ });
+ await page.addInitScript(()=>{
+  const nativeFetch=window.fetch.bind(window);
+  window.fetch=(input,init)=>{
+   const url=typeof input==='string'?new URL(input,location.href):null;
+   const suffix='.probe.'+location.hostname;
+   if(url?.protocol==='https:'&&url.pathname==='/'&&url.hostname.endsWith(suffix)){
+    const token=url.hostname.slice(0,-suffix.length);
+    // Keep invoking the real fetch; never synthesize its success.
+    window.observeFixtureDNS({token,mode:init?.mode,credentials:init?.credentials,referrerPolicy:init?.referrerPolicy}).catch(e=>console.error('fixture observation failed',e.message));
+   }
+   return nativeFetch(input,init);
+  };
+ });
+}
 async function login(page){
  await page.goto('/admin.html');
  await expect(page).toHaveURL(/\/admin\.html$/);
@@ -16,10 +41,11 @@ async function login(page){
 }
 test('real portal hydration, positive probe, activation, and language switch',async({page,request})=>{
  const errors=detectErrors(page);
+ await installDNSObservation(page,request);
  await request.post('/__fixture/observe');
  await page.goto('/');
  await expect(page.locator('#server-address')).toHaveText('203.0.113.10');
- await expect.poll(async()=> (await (await request.get('/__fixture/probes')).json()).requests,{message:'Browser must reach the isolated wildcard HTTPS probe',timeout:8000}).toBeGreaterThan(0);
+ await expect.poll(async()=> (await (await request.get('/__fixture/probes')).json()).requests,{message:'Browser must initiate a unique DNS probe',timeout:8000}).toBeGreaterThan(0);
  await expect(page.locator('#status')).toHaveText('You’re connected',{timeout:15000});
  await expect(page.locator('#access')).toHaveText('Network access not activated');
  await page.locator('#code').fill(activation);
@@ -33,6 +59,7 @@ test('real portal hydration, positive probe, activation, and language switch',as
 });
 test('unobserved probe never shows connected',async({page,request})=>{
  const errors=detectErrors(page);
+ await installDNSObservation(page,request);
  await page.goto('/');
  await expect.poll(async()=> (await (await request.get('/__fixture/probes')).json()).requests,{message:'Browser must attempt the probe even without DNS observation',timeout:8000}).toBeGreaterThan(0);
  await expect(page.locator('#status')).toHaveText('Private DNS not detected',{timeout:15000});

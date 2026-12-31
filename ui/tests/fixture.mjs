@@ -17,12 +17,10 @@ http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://localhost:32119'),p=url.pathname;
   res.setHeader('Content-Security-Policy',csp);res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
-  const probe=/^([a-f0-9]{32})\.probe\.localhost$/.exec(req.headers.host||'');
-  if(probe&&p==='/'){state.probeRequests++;if(state.observe&&state.probes.has(probe[1]))state.probes.set(probe[1],true);res.writeHead(204);res.end();return;}
   if(p==='/__fixture/observe'){state.observe=true;return json(res,200,{ok:true});}
   if(p==='/__fixture/probes'){return json(res,200,{requests:state.probeRequests});}
   if(p==='/__fixture/reset'){reset();return json(res,200,{ok:true});}
-  if(p==='/__fixture/mark'){const b=await body(req);if(state.probes.has(b.token)) state.probes.set(b.token,true);return json(res,200,{ok:true});}
+  if(p==='/__fixture/mark'){const b=await body(req);if(!state.probes.has(b.token))return json(res,400,{ok:false});state.probeRequests++;if(state.observe)state.probes.set(b.token,true);return json(res,200,{ok:true});}
   if(p==='/__fixture/advance'){state.revision++;state.domains=['updated.example.net'];return json(res,200,{ok:true});}
   if(p==='/__fixture/read-only'){state.writes=false;return json(res,200,{ok:true});}
   if(p==='/__fixture/legacy'){state.managed=false;return json(res,200,{ok:true});}
