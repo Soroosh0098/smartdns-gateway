@@ -1,0 +1,85 @@
+const {test,expect}=require('@playwright/test');
+const admin='e'.repeat(64),activation='a'.repeat(64);
+test.beforeEach(async({request})=>{await request.post('/__fixture/reset');});
+function detectErrors(page){
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('console',m=>{if(/Content Security Policy|violates the following|hydration failed|hydration mismatch/i.test(m.text()))errors.push(m.text());});
+ return errors;
+}
+async function login(page){
+ await page.goto('/admin.html');
+ await expect(page).toHaveURL(/\/admin\.html$/);
+ await page.locator('#secret').fill(admin);
+ await page.getByRole('button',{name:'Connect',exact:true}).click();
+ await expect(page.locator('#dashboard')).toBeVisible();
+}
+test('real portal hydration, positive probe, activation, and language switch',async({page,request})=>{
+ const errors=detectErrors(page);
+ await page.route(/https:\/\/[a-f0-9]{32}\.probe\.localhost\//,async route=>{
+  const token=new URL(route.request().url()).hostname.split('.')[0];
+  await request.post('/__fixture/mark',{data:{token}});await route.fulfill({status:200,body:''});
+ });
+ await page.goto('/');
+ await expect(page.locator('#server-address')).toHaveText('203.0.113.10');
+ await expect(page.locator('#status')).toHaveText('You’re connected',{timeout:15000});
+ await expect(page.locator('#access')).toHaveText('Network access not activated');
+ await page.locator('#code').fill(activation);
+ await page.getByRole('button',{name:'Activate',exact:true}).click();
+ await expect(page.locator('#access')).toHaveText('Access active for this network');
+ await expect(page.locator('#code')).toHaveValue('');
+ await page.getByRole('button',{name:'Change language'}).click();
+ await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+ await expect(page.locator('#status')).toHaveText('متصل هستید');
+ expect(errors).toEqual([]);
+});
+test('unobserved probe never shows connected',async({page})=>{
+ const errors=detectErrors(page);
+ await page.route(/https:\/\/[a-f0-9]{32}\.probe\.localhost\//,route=>route.fulfill({status:200,body:''}));
+ await page.goto('/');
+ await expect(page.locator('#status')).toHaveText('Private DNS not detected',{timeout:15000});
+ expect(errors).toEqual([]);
+});
+test('admin device lifecycle, one-time codes, policy stale draft and logout',async({page,request})=>{
+ const errors=detectErrors(page);
+ await login(page);
+ await expect(page.locator('#version')).toHaveText('0.7.1-dev');
+ await expect(page.getByText('HTTP rate limits',{exact:true})).toBeVisible();
+ await page.locator('#deviceId').fill('laptop');
+ await page.locator('#deviceSubmit').click();
+ await expect(page.locator('#deviceRows')).toContainText('laptop');
+ await expect(page.locator('#activationCode')).toHaveText('c'.repeat(64));
+ await expect(page.locator('#dohCode')).toHaveText('d'.repeat(64));
+ await page.locator('#clearCodes').click();await expect(page.locator('#codeBox')).toHaveCount(0);
+ await page.locator('#deviceAction').selectOption('rotate');page.once('dialog',d=>d.accept());await page.locator('#deviceSubmit').click();
+ await expect(page.locator('#codeBox')).toBeVisible();
+ await expect(page.locator('#deviceSubmit')).toBeEnabled();
+ await page.locator('#deviceAction').selectOption('revoke');page.once('dialog',d=>d.accept());await page.locator('#deviceSubmit').click();
+ await expect(page.locator('#deviceRows')).not.toContainText('laptop');await expect(page.locator('#codeBox')).toHaveCount(0);
+ await page.locator('#domainRules').fill('draft.example.org');
+ await request.post('/__fixture/advance');
+ await page.locator('#refresh').click();
+ await expect(page.locator('#domainRules')).toHaveValue('draft.example.org');
+ await expect(page.locator('#policySubmit')).toBeDisabled();
+ page.once('dialog',d=>d.accept());await page.locator('#resetRules').click();
+ await expect(page.locator('#domainRules')).toHaveValue('updated.example.net');
+ await page.locator('#domainRules').fill('saved.example.org');
+ page.once('dialog',d=>d.accept());await page.locator('#policySubmit').click();
+ await expect(page.locator('#manageMessage')).toContainText('Saved.');
+ await expect(page.locator('#policySubmit')).toBeEnabled();
+ await page.getByRole('button',{name:'Change language'}).click();await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+ await expect(page.locator('#domainRules')).toHaveValue('saved.example.org');
+ const storage=await page.evaluate(()=>({local:JSON.stringify(localStorage),session:JSON.stringify(sessionStorage),cookies:document.cookie,url:location.href}));
+ expect(JSON.stringify(storage)).not.toContain(admin);expect(JSON.stringify(storage)).not.toContain('c'.repeat(64));
+ await page.locator('#logout').click();
+ await expect(page.locator('#signin')).toBeVisible();await expect(page.locator('#dashboard')).toHaveCount(0);
+ expect(errors).toEqual([]);
+});
+test('read-only managed and legacy administration preserve status',async({page,request})=>{
+ await request.post('/__fixture/read-only');
+ await page.goto('/admin');await expect(page).toHaveURL(/\/admin\.html$/);await login(page);
+ await expect(page.locator('#deviceSubmit')).toBeDisabled();await expect(page.locator('#policySubmit')).toBeDisabled();
+ await page.locator('#logout').click();await request.post('/__fixture/legacy');await login(page);
+ await expect(page.locator('#dashboard')).toBeVisible();await expect(page.locator('#management')).toHaveCount(0);
+ await expect(page.locator('#operatorHint')).toBeVisible();
+});

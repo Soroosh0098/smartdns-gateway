@@ -14,6 +14,11 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: ui/.node-version
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
       - run: test -z "$(gofmt -l .)"
       - run: go mod verify
       - run: go vet ./...
@@ -21,8 +26,18 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - run: sh scripts/test-caddy-logging.sh
       - run: sh scripts/test-management-recovery.sh
-      - run: node --check site/app.js && node --check site/admin.js
-      - run: sh -n scripts/init.sh && sh -n scripts/package.sh
+      - name: Build and verify static Next.js UI
+        run: sh scripts/build-ui.sh
+      - name: Audit production UI dependencies
+        working-directory: ui
+        run: npm audit --omit=dev --audit-level=high
+      - name: Browser UI regression tests
+        working-directory: ui
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          cd ..
+          sh scripts/test-ui-browser.sh
+      - run: sh -n scripts/init.sh && sh -n scripts/package.sh && sh -n scripts/build-ui.sh
       - run: sh scripts/package.sh amd64 && sh scripts/package.sh arm64
       - run: sha256sum -c bin/releases/*.sha256
       - name: Verify release packages and rehearse isolated rollback

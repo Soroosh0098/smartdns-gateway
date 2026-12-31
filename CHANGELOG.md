@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased (0.7.0 development)
+## Unreleased (0.7.1 development)
+
+- Complete Next.js static migration of connection portal and independent administrator dashboard, both bilingual. Preserves Go backend, genuine probe, device and policy controls, audit, revision conflict handling, privacy constraints and existing /admin.html URL.
+- Pinned external Node build, strict CSP-compatible local assets and frontend notices, static release layout verification, browser CI smoke tests. No Node runtime in Docker.
+
+## 0.7.0 development
 
 - Independent bounded per-source HTTP reservations for authenticated DoH, administrators and public requests; separate activation/probe issuance limits and aggregate counters.
 - Strict activation JSON, prohibited DoH queries do not renew or roam grants, single-hash credential matching, and slow request bodies parsed outside management state lock.

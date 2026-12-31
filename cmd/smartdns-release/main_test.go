@@ -22,7 +22,7 @@ type member struct {
 
 func validMembers() []member {
 	var ms []member
-	for _, n := range requiredFiles {
+	for _, n := range append(append([]string{}, requiredFiles...), legacyUIFiles...) {
 		data := []byte("fixture\n")
 		if n == ".env.example" {
 			data = []byte("PUBLIC_IP=203.0.113.10\nPUBLIC_HOSTNAME=dns.example.net\nACTIVATION_SHA256=\nDOH_SHA256=\nADMIN_SHA256=\nDEVICES_PATH=\n")
@@ -151,5 +151,33 @@ func TestUnsafeArchiveRejected(t *testing.T) {
 	h := sha256.Sum256(raw)
 	if _, _, e := verify(raw, hex.EncodeToString(h[:]), strings.Repeat("a", 40), "amd64"); e == nil {
 		t.Fatal("fake binary accepted")
+	}
+}
+
+func TestNextUIArchiveLayout(t *testing.T) {
+	ms := validMembers()
+	filtered := []member{}
+	for _, m := range ms {
+		legacy := false
+		for _, p := range legacyUIFiles {
+			if p == m.name {
+				legacy = true
+			}
+		}
+		if !legacy {
+			filtered = append(filtered, m)
+		}
+	}
+	for _, p := range nextUIFiles {
+		filtered = append(filtered, member{p, tar.TypeReg, []byte("fixture"), 0644, ""})
+	}
+	filtered = append(filtered, member{"site/_next/static/chunks/app.js", tar.TypeReg, []byte("fixture"), 0644, ""}, member{"site/_next/static/css/main.css", tar.TypeReg, []byte("fixture"), 0644, ""})
+	if _, e := parseArchive(archiveFixture(t, filtered)); e != nil {
+		t.Fatal(e)
+	}
+	for _, extra := range []member{{"site/admin.js", tar.TypeReg, []byte("legacy"), 0644, ""}, {"site/_next/static/secret.env", tar.TypeReg, []byte("private"), 0644, ""}, {"site/_next/static/.private.js", tar.TypeReg, []byte("private"), 0644, ""}} {
+		if _, e := parseArchive(archiveFixture(t, append(append([]member{}, filtered...), extra))); e == nil {
+			t.Fatal("mixed or unsafe export accepted", extra.name)
+		}
 	}
 }

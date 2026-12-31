@@ -9,9 +9,13 @@ mkdir -p "$tmp/bin" "$tmp/config" "$tmp/site" "$tmp/scripts" "$tmp/docs"
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "$tmp/bin/smartdns-gateway-linux" .
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "$tmp/bin/smartdns-release-linux" ./cmd/smartdns-release
 cp Dockerfile compose.yaml compose.management.yaml Caddyfile .dockerignore .env.example README.md README.fa.md LICENSE NOTICE.md SECURITY.md "$tmp/"
-cp site/index.html site/app.js site/style.css site/admin.html site/admin.js site/admin.css "$tmp/site/"
+# Only a clean static export of the exact source revision may be packaged.
+rev=$(git rev-parse HEAD)
+test "$(cat site/.smartdns-next-export)" = "$rev clean" || { echo "Build the Next.js UI from this clean commit first: sh scripts/build-ui.sh" >&2; exit 1; }
+cp site/index.html site/admin.html site/404.html site/.smartdns-next-export site/third-party-notices.txt "$tmp/site/"
+cp -R site/_next "$tmp/site/"
 cp scripts/init.sh "$tmp/scripts/"
-cp docs/security.md docs/architecture.md docs/verification.md docs/management.md docs/client-diagnostics.md docs/release-deployment.md "$tmp/docs/"
+cp docs/security.md docs/architecture.md docs/verification.md docs/management.md docs/client-diagnostics.md docs/release-deployment.md docs/ui.md "$tmp/docs/"
 cp -R third_party "$tmp/"
 printf '# Empty policy by default. Add operator-approved domains.\n' > "$tmp/config/domains.txt"
 printf '# Empty direct-host policy by default.\n' > "$tmp/config/direct-hosts.txt"

@@ -32,6 +32,7 @@ https://{$PUBLIC_HOSTNAME} {
         Content-Security-Policy "default-src 'self'; connect-src 'self' https://*.probe.{$PUBLIC_HOSTNAME}; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
         Cache-Control "no-store"
     }
+    redir /admin /admin.html 308
     @api path /api/* /dns-query/*
     handle @api {
         reverse_proxy 127.0.0.1:8081 {

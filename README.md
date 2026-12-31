@@ -21,7 +21,7 @@ Requirements: Go toolchain matching go.mod for the external build (omit Go and s
    `sh scripts/init.sh YOUR_PUBLIC_IP dns.example.net`
 
 2. Review `.env` and save `credentials.txt` privately. Neither belongs in a public repo. Configure `config/domains.txt` (empty by default). Optional examples are not enabled automatically. The operational catalog is kept as an ignored local file pending provenance review.
-3. Build **on the host**: `sh scripts/build.sh amd64` (or arm64).
+3. Build **on the host**: run `sh scripts/build-ui.sh`, then `sh scripts/build.sh amd64` (or arm64). Prebuilt release archives already include the static UI.
 4. Build the runtime image and validate configuration:
 
    ```sh
@@ -84,6 +84,10 @@ The 0.7 preview separates validated DoH and administrator request budgets from p
 ## Verified release staging
 
 The 0.6 preview adds a separate [release verifier and rollback rehearsal](docs/release-deployment.md). It checks a trusted archive checksum, exact clean Git build identity, architecture and safe package contents before optionally staging a new private directory. It never deploys automatically.
+
+## Web interface (Next.js)
+
+The complete bilingual portal and admin dashboard are now a statically exported Next.js UI. Build with `sh scripts/build-ui.sh` before packaging from source; prebuilt release archives already include the export. Go and Caddy remain the only runtime services, with no Node server. See [UI build and security guide](docs/ui.md).
 
 ## Client diagnostics
 

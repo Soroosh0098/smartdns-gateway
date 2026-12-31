@@ -1,0 +1,56 @@
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const root=path.resolve('../site');
+const admin='e'.repeat(64), activation='a'.repeat(64);
+let state;
+function reset(){
+ state={active:false,revision:1,domains:['example.org'],directHosts:['www.example.org'],devices:['phone'],writes:true,managed:true,audit:[{revision:1,action:'initialize',at:'2026-01-01T00:00:00Z'}],counter:0,probes:new Map()};
+}
+reset();
+function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
+async function body(req){let s='';for await(const chunk of req)s+=chunk;return JSON.parse(s||'{}');}
+const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css'};
+const csp="default-src 'self'; connect-src 'self' https://*.probe.localhost; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+http.createServer(async(req,res)=>{
+ try{
+  const url=new URL(req.url,'http://localhost:32119'),p=url.pathname;
+  res.setHeader('Content-Security-Policy',csp);res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+  if(p==='/__fixture/reset'){reset();return json(res,200,{ok:true});}
+  if(p==='/__fixture/mark'){const b=await body(req);if(state.probes.has(b.token)) state.probes.set(b.token,true);return json(res,200,{ok:true});}
+  if(p==='/__fixture/advance'){state.revision++;state.domains=['updated.example.net'];return json(res,200,{ok:true});}
+  if(p==='/__fixture/read-only'){state.writes=false;return json(res,200,{ok:true});}
+  if(p==='/__fixture/legacy'){state.managed=false;return json(res,200,{ok:true});}
+  if(p==='/api/config')return json(res,200,{hostname:'dns.example.net',address:'203.0.113.10',leaseSeconds:21600});
+  if(p==='/api/access')return json(res,200,{active:state.active});
+  if(p==='/api/activate'){const b=await body(req);if(b.code!==activation)return json(res,403,{ok:false});state.active=true;return json(res,200,{ok:true});}
+  if(p==='/api/probe'&&req.method==='POST'){let token=(++state.counter).toString(16).padStart(32,'0');state.probes.set(token,false);return json(res,200,{token});}
+  if(p==='/api/probe')return json(res,200,{connected:state.probes.get(url.searchParams.get('token'))===true});
+  if(p.startsWith('/api/admin/')){
+   if(req.headers.authorization!=='Bearer '+admin)return json(res,401,{error:'unauthorized'});
+   if(p==='/api/admin/status')return json(res,200,{version:'0.7.1-dev',uptime:3600,deviceMode:true,devices:state.devices.map(id=>({id,active:false,expiresIn:0})),activeNetworks:1,activeRelays:2,domainRules:state.domains.length,upstreamMode:'tcp-tls',upstreamSuccesses:10,upstreamFailures:0,httpRateLimited:0,probeRateLimited:0,activationRateLimited:0,queries:10,cache:{hits:3,misses:7,capacity:128,entries:4}});
+   if(!state.managed)return json(res,404,{error:'not enabled'});
+   if(p==='/api/admin/management')return json(res,200,{revision:state.revision,writeEnabled:state.writes,domains:state.domains,directHosts:state.directHosts,devices:state.devices,audit:state.audit});
+   if(!state.writes)return json(res,403,{error:'read only'});
+   const b=await body(req);
+   if(b.revision!==state.revision)return json(res,409,{error:'revision conflict'});
+   state.revision++;
+   if(p.endsWith('/device')){
+    if(b.action==='add')state.devices.push(b.id);
+    if(b.action==='revoke')state.devices=state.devices.filter(x=>x!==b.id);
+    state.audit.push({revision:state.revision,action:b.action,deviceId:b.id,at:'2026-01-01T00:00:00Z'});
+    return json(res,200,b.action==='revoke'?{revision:state.revision}:{revision:state.revision,codes:{activation:'c'.repeat(64),doh:'d'.repeat(64)}});
+   }
+   if(p.endsWith('/policy')){state.domains=b.domains;state.directHosts=b.directHosts;return json(res,200,{revision:state.revision});}
+  }
+  if(p==='/admin'){res.writeHead(308,{Location:'/admin.html'});res.end();return;}
+  if(p.startsWith('/api/'))return json(res,404,{error:'unknown'});
+  const relative=p==='/'?'index.html':p.slice(1);
+  if(relative.split('/').some(x=>x==='..'||x.startsWith('.')))return json(res,404,{error:'not found'});
+  const requested=path.resolve(root,relative);
+  if(requested!==root&&!requested.startsWith(root+path.sep))return json(res,404,{error:'not found'});
+  try{const b=await fs.readFile(requested);res.writeHead(200,{'Content-Type':types[path.extname(requested)]||'application/octet-stream'});res.end(b);}
+  catch{const b=await fs.readFile(path.join(root,'404.html'));res.writeHead(404,{'Content-Type':'text/html; charset=utf-8'});res.end(b);}
+ }catch{if(!res.headersSent)json(res,500,{error:'fixture error'});else res.end();}
+}).listen(32119,'localhost');

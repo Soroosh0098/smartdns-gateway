@@ -42,7 +42,7 @@ type releaseReport struct {
 var requiredFiles = []string{
 	"bin/smartdns-gateway-linux", "Dockerfile", "compose.yaml", "compose.management.yaml", "Caddyfile", ".dockerignore", ".env.example",
 	"README.md", "README.fa.md", "LICENSE", "NOTICE.md", "SECURITY.md",
-	"site/index.html", "site/app.js", "site/style.css", "site/admin.html", "site/admin.js", "site/admin.css",
+	"site/index.html", "site/admin.html",
 	"scripts/init.sh", "docs/security.md", "docs/architecture.md", "docs/verification.md", "docs/management.md", "docs/client-diagnostics.md",
 	"config/domains.txt", "config/direct-hosts.txt",
 }
@@ -79,13 +79,40 @@ func safeName(raw string, dir bool) (string, error) {
 	}
 	return raw, nil
 }
+
+var legacyUIFiles = []string{"site/app.js", "site/style.css", "site/admin.js", "site/admin.css"}
+var nextUIFiles = []string{"site/404.html", "site/.smartdns-next-export", "site/third-party-notices.txt"}
+
+func nextAssetName(name string) bool {
+	if !strings.HasPrefix(name, "site/_next/static/") {
+		return false
+	}
+	parts := strings.Split(name, "/")
+	if len(parts) < 4 || len(parts) > 8 {
+		return false
+	}
+	for _, p := range parts[3:] {
+		if strings.HasPrefix(p, ".") {
+			return false
+		}
+	}
+	return strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".css")
+}
 func allowedFile(name string) bool {
 	for _, f := range requiredFiles {
 		if name == f {
 			return true
 		}
 	}
-	if name == "bin/smartdns-release-linux" || name == "docs/release-deployment.md" {
+	for _, f := range append(append([]string{}, legacyUIFiles...), nextUIFiles...) {
+		if name == f {
+			return true
+		}
+	}
+	if nextAssetName(name) {
+		return true
+	}
+	if name == "bin/smartdns-release-linux" || name == "docs/release-deployment.md" || name == "docs/ui.md" {
 		return true
 	}
 	parts := strings.Split(name, "/")
@@ -93,7 +120,19 @@ func allowedFile(name string) bool {
 }
 func allowedDir(name string) bool {
 	switch name {
-	case "", "bin", "config", "site", "scripts", "docs", "third_party":
+	case "", "bin", "config", "site", "site/_next", "site/_next/static", "scripts", "docs", "third_party":
+		return true
+	}
+	if strings.HasPrefix(name, "site/_next/static/") {
+		parts := strings.Split(name, "/")
+		if len(parts) > 7 {
+			return false
+		}
+		for _, p := range parts[3:] {
+			if strings.HasPrefix(p, ".") {
+				return false
+			}
+		}
 		return true
 	}
 	parts := strings.Split(name, "/")
@@ -185,6 +224,9 @@ func parseArchive(raw []byte) (map[string]releaseEntry, error) {
 			return nil, fmt.Errorf("required file missing or empty: %s", name)
 		}
 	}
+	if e = verifyUILayout(entries); e != nil {
+		return nil, e
+	}
 	if len(entries["bin/smartdns-gateway-linux"].data) == 0 {
 		return nil, errors.New("missing gateway binary")
 	}
@@ -209,6 +251,52 @@ func parseArchive(raw []byte) (map[string]releaseEntry, error) {
 		return nil, e
 	}
 	return entries, nil
+}
+func verifyUILayout(entries map[string]releaseEntry) error {
+	_, next := entries["site/.smartdns-next-export"]
+	js, css := 0, 0
+	for n, f := range entries {
+		if nextAssetName(n) {
+			if len(f.data) == 0 {
+				return errors.New("empty UI asset")
+			}
+			if strings.HasSuffix(n, ".js") {
+				js++
+			} else {
+				css++
+			}
+		}
+	}
+	if next {
+		for _, n := range nextUIFiles {
+			if len(entries[n].data) == 0 {
+				return errors.New("incomplete Next.js export")
+			}
+		}
+		for _, n := range legacyUIFiles {
+			if _, ok := entries[n]; ok {
+				return errors.New("mixed legacy and Next.js UI")
+			}
+		}
+		if js == 0 || css == 0 {
+			return errors.New("missing static Next.js assets")
+		}
+	} else {
+		for _, n := range legacyUIFiles {
+			if len(entries[n].data) == 0 {
+				return errors.New("incomplete legacy UI")
+			}
+		}
+		for _, n := range nextUIFiles {
+			if _, ok := entries[n]; ok {
+				return errors.New("unexpected partial Next.js UI")
+			}
+		}
+		if js+css > 0 {
+			return errors.New("unmarked Next.js asset")
+		}
+	}
+	return nil
 }
 func verifyTemplate(raw []byte) error {
 	required := map[string]string{"PUBLIC_IP": "203.0.113.10", "PUBLIC_HOSTNAME": "dns.example.net", "ACTIVATION_SHA256": "", "DOH_SHA256": "", "ADMIN_SHA256": "", "DEVICES_PATH": ""}
@@ -274,6 +362,9 @@ func verify(raw []byte, digest, commit, arch string) (map[string]releaseEntry, r
 	entries, e := parseArchive(raw)
 	if e != nil {
 		return nil, empty, e
+	}
+	if marker, ok := entries["site/.smartdns-next-export"]; ok && string(marker.data) != commit+" clean\n" {
+		return nil, empty, errors.New("UI export source revision mismatch")
 	}
 	v, e := verifyBinary(entries["bin/smartdns-gateway-linux"].data, commit, arch, module)
 	if e != nil {
