@@ -68,19 +68,23 @@ test('unobserved probe never shows connected',async({page,request})=>{
 test('admin device lifecycle, one-time codes, policy stale draft and logout',async({page,request})=>{
  const errors=detectErrors(page);
  await login(page);
- await expect(page.locator('#version')).toHaveText('0.9.0-dev');
+ await expect(page.locator('#version')).toHaveText('0.10.0-dev');
  const session=await page.context().cookies();
  const cookie=session.find(x=>x.name==='__Host-smartdns-admin');
  expect(cookie).toBeTruthy();expect(cookie.httpOnly).toBe(true);expect(cookie.secure).toBe(true);expect(cookie.sameSite).toBe('Strict');expect(cookie.value).not.toBe(admin);
  await page.reload();await expect(page.locator('#dashboard')).toBeVisible();
  await expect(page.locator('#signin')).toHaveCount(0);
+ await page.locator('#nav-diagnostics').click();
  await expect(page.getByText('HTTP rate limits',{exact:true})).toBeVisible();
+ await page.locator('#nav-policies').click();
+ await page.locator('#bulk-editor summary').first().click();
  await page.locator('#rule-value').fill('new.example.org');await page.locator('#rule-add').click();
  await expect(page.locator('#domainRules')).toHaveValue('example.org\nnew.example.org');
  await page.locator('#rule-search').fill('new.example.org');
  await page.getByRole('button',{name:'Remove from draft',exact:true}).click();
  await expect(page.locator('#domainRules')).toHaveValue('example.org');
  await page.locator('#rule-search').fill('');
+ await page.locator('#nav-devices').click();
  await page.locator('#deviceId').fill('laptop');
  await page.locator('#deviceSubmit').click();
  await expect(page.locator('#deviceRows')).toContainText('laptop');
@@ -92,6 +96,7 @@ test('admin device lifecycle, one-time codes, policy stale draft and logout',asy
  await expect(page.locator('#deviceSubmit')).toBeEnabled();
  await page.locator('#deviceAction').selectOption('revoke');page.once('dialog',d=>d.accept());await page.locator('#deviceSubmit').click();
  await expect(page.locator('#deviceRows')).not.toContainText('laptop');await expect(page.locator('#codeBox')).toHaveCount(0);
+ await page.locator('#nav-policies').click();
  await page.locator('#domainRules').fill('draft.example.org');
  await request.post('/__fixture/advance');
  await page.locator('#refresh').click();
@@ -119,7 +124,7 @@ test('read-only managed and legacy administration preserve status',async({page,r
  await expect(page.locator('#deviceSubmit')).toBeDisabled();await expect(page.locator('#policySubmit')).toBeDisabled();
  await page.locator('#logout').click();await request.post('/__fixture/legacy');await login(page);
  await expect(page.locator('#dashboard')).toBeVisible();await expect(page.locator('#management')).toHaveCount(0);
- await expect(page.locator('#operatorHint')).toBeVisible();
+ await page.locator('#nav-devices').click();await expect(page.locator('#operatorHint')).toBeVisible();
 });
 
 test('browser DNS not confirmed can independently verify system DNS',async({page,request})=>{
@@ -143,7 +148,7 @@ test('browser DNS not confirmed can independently verify system DNS',async({page
 test('admin approves exact static IP and lease settings, then disables access',async({page})=>{
  const errors=detectErrors(page);
  await login(page);
- await page.locator('#access-device').selectOption('phone');
+ await page.locator('#nav-devices').click();await page.locator('#access-device').selectOption('phone');
  await page.locator('#access-label').fill('Office laptop');
  await page.locator('#access-lease').fill('60');
  await page.locator('#access-static-ip').fill('1.1.1.1');
@@ -154,7 +159,7 @@ test('admin approves exact static IP and lease settings, then disables access',a
  await expect(page.locator('#deviceRows')).toContainText('Until revoked');
  await expect(page.locator('#access-submit')).toBeEnabled();
  await page.reload();await expect(page.locator('#dashboard')).toBeVisible();
- await page.locator('#access-device').selectOption('phone');
+ await page.locator('#nav-devices').click();await page.locator('#access-device').selectOption('phone');
  await expect(page.locator('#access-static-ip')).toHaveValue('1.1.1.1');
  await expect(page.locator('#access-lease')).toHaveValue('60');
  await page.locator('#access-disabled').check();
@@ -167,6 +172,7 @@ test('admin approves exact static IP and lease settings, then disables access',a
 test('advanced explicit policies preview draft vs saved and load revision history without applying',async({page})=>{
  const errors=detectErrors(page);
  await login(page);
+ await page.locator('#nav-policies').click();
  async function add(type,value){await page.locator('#rule-type').selectOption(type);await page.locator('#rule-value').fill(value);await page.locator('#rule-add').click();}
  async function preview(host){await page.locator('#preview-host').fill(host);await page.locator('#preview-submit').click();await expect(page.locator('#preview-result')).toBeVisible();}
  await add('relayHosts','selected.example.com');
@@ -193,5 +199,33 @@ test('advanced explicit policies preview draft vs saved and load revision histor
  await page.locator('#policySubmit').click();await expect(page.locator('#manageMessage')).toContainText('Saved.');
  await preview('selected.example.com');
  await expect(page.locator('#decision-current')).toHaveText('Direct DNS');
+ expect(errors).toEqual([]);
+});
+
+test('focused sections, gateway preview, responsive navigation and preserved policy draft',async({page})=>{
+ const errors=detectErrors(page);
+ await page.setViewportSize({width:390,height:844});
+ await login(page);
+ await expect(page.locator('#nav-overview')).toHaveAttribute('aria-current','page');
+ await expect(page.locator('#deviceForm')).toBeHidden();
+ await expect(page.locator('#policyForm')).toBeHidden();
+ await page.locator('#nav-policies').click();
+ await expect(page.locator('#policyForm')).toBeVisible();
+ await expect(page.locator('#domainRules')).toBeHidden();
+ await page.locator('#rule-value').fill('draft.example.net');await page.locator('#rule-add').click();
+ await page.locator('#nav-gateway').click();
+ await expect(page.getByText('dns.example.net',{exact:true})).toBeVisible();
+ await expect(page.getByText('Test CA',{exact:true})).toBeVisible();
+ await page.locator('#gateway-host').fill('new.example.net');await page.locator('#gateway-preview').click();
+ await expect(page.locator('#gateway-preview-result')).toContainText('Preview only');
+ await expect(page.locator('#gateway-preview-result')).toContainText('203.0.113.10');
+ await page.locator('#gateway-host').fill('example.org');await page.locator('#gateway-preview').click();
+ await expect(page.locator('#gateway-preview-result')).toContainText('conflicts');
+ await page.locator('#nav-policies').click();
+ await page.locator('#rule-search').fill('draft.example.net');await expect(page.getByRole('cell',{name:'draft.example.net'})).toBeVisible();
+ await page.getByRole('button',{name:'Change language'}).click();await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+ await page.locator('#nav-audit').click();await expect(page.locator('#auditEntries')).toBeVisible();await expect(page.locator('#policyForm')).toBeHidden();
+ await page.reload();await expect(page.locator('#auditEntries')).toBeVisible();await expect(page.locator('#signin')).toHaveCount(0);
  expect(errors).toEqual([]);
 });

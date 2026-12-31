@@ -14,6 +14,7 @@ import (
 type config struct {
 	management              *management
 	persistRoaming          bool
+	customCertificate       bool
 	ip                      netip.Addr
 	domain                  string
 	activationHash, dohHash [32]byte
@@ -62,6 +63,16 @@ func loadConfig(get func(string) string) (config, error) {
 	c.domain = canonical(get("PUBLIC_HOSTNAME"))
 	if !validHostname(c.domain) || publicSuffix(c.domain) {
 		return c, errors.New("PUBLIC_HOSTNAME must be a DNS hostname")
+	}
+	switch get("CERTIFICATE_MODE") {
+	case "", "automatic":
+	case "custom":
+		c.customCertificate = true
+		if _, err := verifyCertificatePair(customCertPath, customKeyPath, c.domain, nil, time.Now()); err != nil {
+			return c, errors.New("custom certificate preflight failed")
+		}
+	default:
+		return c, errors.New("CERTIFICATE_MODE must be automatic or custom")
 	}
 	c.devicesPath = get("DEVICES_PATH")
 	managedPath := get("MANAGED_STATE_PATH")

@@ -203,3 +203,60 @@ recovery. New committed extended policy/history fields cannot be read by
 older strict-schema versions. For rollback preserve the exact matching
 pre-upgrade state and reconcile later device revocations or rule edits;
 never silently overwrite newer live state.
+
+## Gateway hostname and TLS certificate preflight (0.10 preview)
+
+The Gateway & certificates section reports the resolver's current certificate
+source, issuer, expiration and 30-day expiry warning. The metadata describes
+the usable DoT certificate, not a public HTTPS handshake or a chain-trust
+audit. Hostname previews require a managed state revision, revalidate current
+and historical policy rules against the candidate protected hostname and do
+not contact it or change configuration. The gateway supports **one active
+service hostname**; destination policy rules are separate.
+
+A hostname or certificate change is a privileged local deployment, not a web
+write. Never upload private keys to the dashboard, Git, chat, or a webroot.
+The resolver cannot execute shell commands or control Docker. To prepare:
+
+1. Back up the current private configuration, managed state/checkpoint, Caddy
+   data and exact running image; record rollback steps. Verify ownership of
+   the candidate hostname through the DNS provider. Create a DNS-only A record
+   to the gateway (no incompatible AAAA record or orange-cloud DNS proxy).
+2. On the trusted operator host, run the externally built binary:
+   `smartdns-gateway gateway-check NEW_HOST PUBLIC_IPV4`. Its bounded system
+   DNS resolution checks all returned addresses against that IPv4; DNS
+   ownership and independent public resolution must still be verified.
+   Validate the proposed environment and managed catalogs with
+   `check-config` using the proposed PUBLIC_HOSTNAME (do not change the live
+   environment just to test it).
+3. Prefer automatic Caddy certificates. For a manually obtained trusted leaf
+   plus intermediates, stage the PEM chain and key in a root-private release
+   directory, key mode 0600. Validate with
+   `smartdns-gateway gateway-check NEW_HOST PUBLIC_IPV4 FULLCHAIN_PEM KEY_PEM`.
+   It checks key compatibility, hostname, current validity and trusted chain.
+   Never store PEM keys in source control.
+4. For manual TLS, use **the same protected, read-only directory** mounted to
+   `/custom-tls` in both resolver and Caddy, with files `fullchain.pem` and
+   `key.pem`. In a staged Compose override set resolver
+   `CERTIFICATE_MODE: custom` and the read-only mount for both services.
+   In the candidate Caddyfile replace its automatic `tls { issuer acme }`
+   block with `tls /custom-tls/fullchain.pem /custom-tls/key.pem`. Keep the
+   proxy protocol, listener bindings and security headers unchanged. Validate
+   Caddy and resolver separately before stopping a live writer. The resolver
+   also validates custom TLS at startup and when refreshing its certificate.
+   No automatic renewal is provided in custom mode. Automatic mode remains
+   the unchanged default; omit the custom mounts and mode or use
+   `CERTIFICATE_MODE=automatic` to return to the original Caddyfile.
+5. Apply only in an explicitly scheduled cutover, preserving managed state
+   and existing device credentials. Update candidate PUBLIC_HOSTNAME for both
+   services as one unit. Test externally trusted HTTPS, the actual DoT
+   handshake (including SAN and expiration), authenticated DNS, connection
+   probe, admin access and device configuration before declaring success.
+   Old clients still configured for the old hostname may need reconfiguration.
+   If a check fails, roll back the exact old config and image without
+   overwriting later administrator state changes. Rotate a custom certificate
+   with a new staged directory and the same preflight/rollback process; do
+   not overwrite separate live PEM files in place.
+
+Do not mistake DNS resolution for authorization or ownership; do not make a
+candidate domain live based on a browser preview alone.

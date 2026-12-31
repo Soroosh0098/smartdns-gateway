@@ -18,7 +18,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-const version = "0.9.0-dev"
+const version = "0.10.0-dev"
 
 var appLog = log.New(os.Stderr, "smartdns: ", log.LstdFlags)
 
@@ -181,6 +181,11 @@ func main() {
 				appLog.Fatal(err)
 			}
 			return
+		case "gateway-check":
+			if err := gatewayCheck(os.Args[2:], os.Stdout); err != nil {
+				appLog.Fatal(err)
+			}
+			return
 		case "version":
 			fmt.Println("SmartDNS Gateway v" + version)
 			return
@@ -195,7 +200,7 @@ func main() {
 			fmt.Println("configuration valid")
 			return
 		default:
-			appLog.Fatal("usage: smartdns-gateway [version|check-config|device-add|device-revoke|device-list|admin-token|management-init|management-import|management-import-legacy|management-validate|management-backup|management-restore]")
+			appLog.Fatal("usage: smartdns-gateway [version|check-config|gateway-check|device-add|device-revoke|device-list|admin-token|management-init|management-import|management-import-legacy|management-validate|management-backup|management-restore]")
 		}
 	}
 	if e := run(); e != nil {

@@ -38,6 +38,7 @@ type service struct {
 	adminSessions                                                  adminSessionStore
 	httpRateLimited, probeRateLimited, activationRateLimited       atomic.Uint64
 	certCache                                                      certificateCache
+	customCertificate                                              bool
 	domains                                                        []string
 	directHosts                                                    map[string]bool
 	ruleIndex                                                      policyIndex

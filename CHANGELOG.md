@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased (0.9.0 development)
+## Unreleased (0.10.0 development)
+
+- Focused administration workspace: overview, access, routing, gateway, diagnostics and audit. Search/filter/paginate rules with bulk editing collapsed by default.
+- Read-only gateway hostname compatibility preview and certificate metadata. Local DNS and certificate/key/chain preflight; explicit operator-managed custom certificate mode.
+
+## 0.9.0 development
 
 - One compiled domain policy engine shared by DNS and new SNI relay selection: direct, deny and selected relay, each exact host or literal suffix; protected gateway, deny then direct then relay, direct default. Public-suffix direct exceptions supported without blanket relay.
 - Revision-checked saved-vs-draft preview without DNS/network requests, and bounded previous rule snapshots that load as drafts for explicit review/save. Existing rules and device grants are preserved; legacy clients omitting new fields retain them.
