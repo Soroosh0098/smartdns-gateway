@@ -163,6 +163,7 @@ func TestDeviceCatalogValidation(t *testing.T) {
 	s := makeService(cfg, nil)
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("POST", "/api/activate", strings.NewReader(`{"code":"`+strings.Repeat("a", 64)+`"}`))
+	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("X-Client-IP", "8.8.4.4")
 	s.api(w, r)
 	if w.Code != 403 {

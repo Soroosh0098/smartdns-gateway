@@ -8,6 +8,7 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/inetaf/tcpproxy"
@@ -56,7 +57,44 @@ func (g gatedTarget) HandleConn(c net.Conn) {
 	_ = c.SetDeadline(time.Now().Add(20 * time.Minute))
 	g.target.HandleConn(c)
 }
+
+// Cache successful certificates briefly and negatively cache failed refreshes.
+// A temporary certificate file replacement never causes a still-valid cached
+// certificate to be discarded, but an expired certificate is never served.
+type certificateCache struct {
+	mu   sync.Mutex
+	cert *tls.Certificate
+	next time.Time
+}
+
+func validCertAt(cert *tls.Certificate, now time.Time, host string) bool {
+	return cert != nil && cert.Leaf != nil && cert.Leaf.VerifyHostname(host) == nil && !now.Before(cert.Leaf.NotBefore) && now.Before(cert.Leaf.NotAfter)
+}
+func (c *certificateCache) get(now time.Time, host string, load func() (*tls.Certificate, error)) (*tls.Certificate, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cert != nil && !validCertAt(c.cert, now, host) {
+		c.cert = nil
+		c.next = time.Time{}
+	}
+	if !now.Before(c.next) {
+		fresh, e := load()
+		if e == nil && validCertAt(fresh, now, host) {
+			c.cert = fresh
+			c.next = now.Add(30 * time.Second)
+		} else {
+			c.next = now.Add(2 * time.Second)
+		}
+	}
+	if validCertAt(c.cert, now, host) {
+		return c.cert, nil
+	}
+	return nil, errors.New("public DNS certificate not ready")
+}
 func (s *service) getCertificate(_ *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return s.certCache.get(time.Now(), s.domain, s.loadCertificate)
+}
+func (s *service) loadCertificate() (*tls.Certificate, error) {
 	pattern := "/certs/caddy/certificates/*/" + s.domain + "/" + s.domain + ".crt"
 	paths, _ := filepath.Glob(pattern)
 	for _, p := range paths {
@@ -65,8 +103,11 @@ func (s *service) getCertificate(_ *tls.ClientHelloInfo) (*tls.Certificate, erro
 			continue
 		}
 		leaf, e := x509.ParseCertificate(cert.Certificate[0])
-		if e == nil && leaf.VerifyHostname(s.domain) == nil && time.Now().After(leaf.NotBefore) && time.Now().Before(leaf.NotAfter) {
-			return &cert, nil
+		if e == nil {
+			cert.Leaf = leaf
+			if validCertAt(&cert, time.Now(), s.domain) {
+				return &cert, nil
+			}
 		}
 	}
 	return nil, errors.New("public DNS certificate not ready")

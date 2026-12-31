@@ -197,13 +197,19 @@ func initializeManaged(path string) error {
 	return writeManaged(path, st, true)
 }
 
+func (s *service) adminCredentialValid(r *http.Request) bool {
+	if s.adminHash == ([32]byte{}) {
+		return false
+	}
+	code, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return ok && matchToken(code, s.adminHash)
+}
 func (s *service) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
 	if s.adminHash == ([32]byte{}) {
 		http.NotFound(w, r)
 		return false
 	}
-	code, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || !matchToken(code, s.adminHash) {
+	if !s.adminCredentialValid(r) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="SmartDNS administration"`)
 		http.Error(w, "unauthorized", 401)
 		return false
@@ -236,9 +242,9 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if r.Method == "GET" && r.URL.Path == "/api/admin/management" {
+		m.mu.Lock()
+		defer m.mu.Unlock()
 		ids := make([]string, 0, len(m.state.Devices))
 		for _, d := range m.state.Devices {
 			ids = append(ids, d.ID)
@@ -261,20 +267,26 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
+	m.mu.Lock()
 	if now.Sub(m.window) >= time.Minute {
 		m.window = now
 		m.count = 0
 	}
 	if m.count >= 20 {
+		m.mu.Unlock()
 		http.Error(w, "rate limit", 429)
 		return
 	}
 	m.count++
+	m.mu.Unlock()
+	// Slow request bodies must not hold the state or snapshot lock.
 	var req managementRequest
 	if e := decodeStrict(http.MaxBytesReader(w, r.Body, maxManagedBytes), &req); e != nil {
 		http.Error(w, "invalid request", 400)
 		return
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if req.Revision != m.state.Revision || req.Revision >= maxRevision {
 		http.Error(w, "revision conflict; refresh", 409)
 		return

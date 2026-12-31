@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/base64"
 	"net"
 	"net/http"
@@ -16,16 +17,23 @@ import (
 // No external DNS traffic or public ports: exercise real TCP and UDP sockets on loopback.
 func TestDNSListeners(t *testing.T) {
 	s := fixture()
-	for _, network := range []string{"tcp", "udp"} {
+	for _, network := range []string{"tcp", "udp", "tcp-tls"} {
 		t.Run(network, func(t *testing.T) {
 			srv := &dns.Server{Net: network, Handler: s, ReadTimeout: time.Second, WriteTimeout: time.Second}
 			var addr string
-			if network == "tcp" {
-				l, err := net.Listen("tcp", "127.0.0.1:0")
+			var clientTLS *tls.Config
+			if network != "udp" {
+				l, err := boundedListenLimit("tcp", "127.0.0.1:0", 4)
 				if err != nil {
 					t.Fatal(err)
 				}
-				srv.Listener = l
+				if network == "tcp-tls" {
+					cert, roots := testTLSCertificate(t, domain)
+					srv.Listener = tls.NewListener(l, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12})
+					clientTLS = &tls.Config{RootCAs: roots, ServerName: domain, MinVersion: tls.VersionTLS12}
+				} else {
+					srv.Listener = l
+				}
 				addr = l.Addr().String()
 			} else {
 				c, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -56,14 +64,14 @@ func TestDNSListeners(t *testing.T) {
 			})
 			q := new(dns.Msg)
 			q.SetQuestion(domain+".", dns.TypeA)
-			c := &dns.Client{Net: network, Timeout: 300 * time.Millisecond}
+			c := &dns.Client{Net: network, Timeout: 300 * time.Millisecond, TLSConfig: clientTLS}
 			m, _, err := c.Exchange(q, addr)
 			if err != nil || m == nil || len(m.Answer) != 1 || m.RecursionAvailable {
 				t.Fatalf("bootstrap response invalid: %v", err)
 			}
 			q.SetQuestion("unlisted.example.org.", dns.TypeA)
 			m, _, err = c.Exchange(q, addr)
-			if network == "tcp" {
+			if network != "udp" {
 				if err != nil || m == nil || m.Rcode != dns.RcodeRefused {
 					t.Errorf("unauth TCP not refused: %v", err)
 				}

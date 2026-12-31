@@ -84,6 +84,7 @@ func TestActivateAPI(t *testing.T) {
 	}{{"wrong", "wrong", "8.8.4.4", 403}, {"valid", strings.Repeat("a", 64), "8.8.4.4", 200}, {"local", strings.Repeat("a", 64), "127.0.0.1", 429}} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest("POST", "/api/activate", strings.NewReader("{\"code\":\""+tc.code+"\"}"))
+			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("X-Client-IP", tc.ip)
 			w := httptest.NewRecorder()
 			s.api(w, r)

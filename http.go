@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -25,14 +26,27 @@ func clientIP(r *http.Request) netip.Addr {
 func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ip := clientIP(r)
-	if !s.permitAPI() {
-		http.Error(w, "rate limit", http.StatusTooManyRequests)
-		return
-	}
 	if r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "https://"+s.domain {
 		http.Error(w, "forbidden", 403)
 		return
 	}
+	lane := lanePublic
+	dohPath := strings.HasPrefix(r.URL.Path, "/dns-query/")
+	code := ""
+	if dohPath {
+		code = strings.TrimPrefix(r.URL.Path, "/dns-query/")
+		if s.validCredential(code, true) {
+			lane = laneDoH
+		}
+	} else if strings.HasPrefix(r.URL.Path, "/api/admin/") && s.adminCredentialValid(r) {
+		lane = laneAdmin
+	}
+	if !s.permitAPI(ip, lane) {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "rate limit", 429)
+		return
+	}
+
 	switch {
 	case r.URL.Path == "/api/admin/management" || r.URL.Path == "/api/admin/management/device" || r.URL.Path == "/api/admin/management/policy":
 		s.managementAPI(w, r)
@@ -41,8 +55,14 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/api/config":
 		jsonReply(w, 200, map[string]any{"hostname": s.domain, "address": s.ip.String(), "leaseSeconds": int(s.leaseTTL.Seconds())})
 	case r.Method == "POST" && r.URL.Path == "/api/activate":
+		if !s.permitActivation(ip) {
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, "rate limit", 429)
+			return
+		}
 		var req struct{ Code string }
-		if e := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); e != nil {
+		media, _, e := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if e != nil || media != "application/json" || decodeStrict(http.MaxBytesReader(w, r.Body, 1024), &req) != nil {
 			jsonReply(w, 403, map[string]any{"ok": false})
 			return
 		}
@@ -59,6 +79,11 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/api/access":
 		jsonReply(w, 200, map[string]any{"active": s.allowed(ip)})
 	case r.Method == "POST" && r.URL.Path == "/api/probe":
+		if !s.permitProbeCreation(ip) {
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, "rate limit", 429)
+			return
+		}
 		token, e := s.newProbe()
 		if e != nil {
 			jsonReply(w, 429, map[string]any{"error": "try again shortly"})
@@ -68,9 +93,8 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/api/probe":
 		token := r.URL.Query().Get("token")
 		jsonReply(w, 200, map[string]any{"connected": len(token) == 32 && s.probeSeen(token, false)})
-	case strings.HasPrefix(r.URL.Path, "/dns-query/"):
-		code := strings.TrimPrefix(r.URL.Path, "/dns-query/")
-		if !s.validCredential(code, true) {
+	case dohPath:
+		if lane != laneDoH {
 			http.NotFound(w, r)
 			return
 		}
@@ -96,6 +120,18 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 		}
 		if q.Response || q.Opcode != dns.OpcodeQuery || len(q.Question) != 1 {
 			http.Error(w, "bad DNS message", 400)
+			return
+		}
+		if !supportedQuestion(q) {
+			// A valid credential does not turn an unsupported DNS question into an
+			// activation request. Return the DNS refusal without granting a lease.
+			b, e := response(q, dns.RcodeRefused).Pack()
+			if e != nil {
+				http.Error(w, "DNS response error", 502)
+				return
+			}
+			w.Header().Set("Content-Type", "application/dns-message")
+			_, _ = w.Write(b)
 			return
 		}
 		auth, granted := s.activateCredential(ip, code, true)

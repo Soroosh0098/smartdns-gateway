@@ -42,24 +42,30 @@ type cacheStatus struct {
 	EstimatedBytes int    `json:"estimatedBytes"`
 }
 type adminStatus struct {
-	Version           string        `json:"version"`
-	Uptime            int64         `json:"uptime"`
-	DeviceMode        bool          `json:"deviceMode"`
-	Devices           []adminDevice `json:"devices"`
-	ActiveNetworks    int           `json:"activeNetworks"`
-	ActiveRelays      int           `json:"activeRelays"`
-	DomainRules       int           `json:"domainRules"`
-	UpstreamMode      string        `json:"upstreamMode"`
-	UpstreamCount     int           `json:"upstreamCount"`
-	Queries           uint64        `json:"queries"`
-	UpstreamAttempts  uint64        `json:"upstreamAttempts"`
-	UpstreamSuccesses uint64        `json:"upstreamSuccesses"`
-	UpstreamFailures  uint64        `json:"upstreamFailures"`
-	Cache             cacheStatus   `json:"cache"`
+	Version               string        `json:"version"`
+	Uptime                int64         `json:"uptime"`
+	DeviceMode            bool          `json:"deviceMode"`
+	Devices               []adminDevice `json:"devices"`
+	ActiveNetworks        int           `json:"activeNetworks"`
+	ActiveRelays          int           `json:"activeRelays"`
+	DomainRules           int           `json:"domainRules"`
+	UpstreamMode          string        `json:"upstreamMode"`
+	UpstreamCount         int           `json:"upstreamCount"`
+	Queries               uint64        `json:"queries"`
+	UpstreamAttempts      uint64        `json:"upstreamAttempts"`
+	UpstreamSuccesses     uint64        `json:"upstreamSuccesses"`
+	UpstreamFailures      uint64        `json:"upstreamFailures"`
+	Cache                 cacheStatus   `json:"cache"`
+	HTTPRateLimited       uint64        `json:"httpRateLimited"`
+	ProbeRateLimited      uint64        `json:"probeRateLimited"`
+	ActivationRateLimited uint64        `json:"activationRateLimited"`
 }
 
 func (s *service) adminStatus(now time.Time) adminStatus {
 	x := adminStatus{Version: version, Uptime: int64(now.Sub(s.started).Seconds()), Devices: []adminDevice{}, UpstreamCount: len(s.upstreams), Queries: s.queries.Load(), UpstreamAttempts: s.upstreamAttempts.Load(), UpstreamSuccesses: s.upstreamSuccesses.Load(), UpstreamFailures: s.upstreamFailures.Load()}
+	x.HTTPRateLimited = s.httpRateLimited.Load()
+	x.ProbeRateLimited = s.probeRateLimited.Load()
+	x.ActivationRateLimited = s.activationRateLimited.Load()
 	if len(s.upstreams) > 0 {
 		x.UpstreamMode = s.upstreams[0].network
 	}

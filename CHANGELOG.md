@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (0.6.0 development)
+## Unreleased (0.7.0 development)
+
+- Independent bounded per-source HTTP reservations for authenticated DoH, administrators and public requests; separate activation/probe issuance limits and aggregate counters.
+- Strict activation JSON, prohibited DoH queries do not renew or roam grants, single-hash credential matching, and slow request bodies parsed outside management state lock.
+- Bounded TCP/DoT accept sockets and certificate caching with renewal/expiry protection, plus regression and real socket tests.
+
+## 0.6.0 development
 
 - Operator-only release verifier: trusted SHA-256, full Git identity, architecture, bounded safe archive and explicit empty policy checks. Exclusive private staging with verification marker.
 - Isolated prior/current package and state rollback rehearsal including invalid candidate rejection and CI scratch image validation. No production service is started.

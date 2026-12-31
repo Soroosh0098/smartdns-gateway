@@ -30,8 +30,10 @@ type service struct {
 	dohHash                                                        [32]byte
 	domain                                                         string
 	leaseTTL                                                       time.Duration
-	apiWindow                                                      time.Time
-	apiCount                                                       int
+	httpPublic, httpDoH, httpAdmin                                 sourceBudget
+	probeCreation, activationAttempts                              sourceBudget
+	httpRateLimited, probeRateLimited, activationRateLimited       atomic.Uint64
+	certCache                                                      certificateCache
 	domains                                                        []string
 	directHosts                                                    map[string]bool
 	domainMu                                                       sync.RWMutex
@@ -112,26 +114,32 @@ func (s *service) permitDNS(ip netip.Addr) bool {
 	return true
 }
 func (s *service) authenticateLocked(code string, doh bool) (string, bool) {
+	if len(code) != 64 {
+		return "", false
+	}
+	hash := sha256.Sum256([]byte(code))
 	if s.devices == nil {
 		digest := s.hash
 		if doh {
 			digest = s.dohHash
 		}
-		if digest == ([32]byte{}) {
-			return "", false
-		}
-		return legacyDevice, matchToken(code, digest)
+		return legacyDevice, digest != ([32]byte{}) && subtle.ConstantTimeCompare(hash[:], digest[:]) == 1
 	}
+	// Hash the presented code only once and search every bounded catalog entry.
+	// Continue scanning after a match instead of leaking the match position.
+	matched := ""
+	valid := false
 	for id, device := range s.devices {
 		digest := device.activation
 		if doh {
 			digest = device.doh
 		}
-		if matchToken(code, digest) {
-			return id, true
+		if subtle.ConstantTimeCompare(hash[:], digest[:]) == 1 {
+			matched = id
+			valid = true
 		}
 	}
-	return "", false
+	return matched, valid
 }
 func (s *service) validCredential(code string, doh bool) bool {
 	s.mu.Lock()

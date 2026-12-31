@@ -16,6 +16,13 @@ func response(q *dns.Msg, rcode int) *dns.Msg {
 	m.AuthenticatedData = false
 	return m
 }
+func supportedQuestion(q *dns.Msg) bool {
+	if q == nil || q.Response || q.Opcode != dns.OpcodeQuery || len(q.Question) != 1 {
+		return false
+	}
+	question := q.Question[0]
+	return question.Qclass == dns.ClassINET && question.Qtype != dns.TypeAXFR && question.Qtype != dns.TypeIXFR && question.Qtype != dns.TypeANY
+}
 func (s *service) resolve(q *dns.Msg) *dns.Msg { return s.resolveContext(context.Background(), q) }
 func (s *service) resolveContext(ctx context.Context, q *dns.Msg) *dns.Msg {
 	if q.Response || q.Opcode != dns.OpcodeQuery || len(q.Question) != 1 {
@@ -23,7 +30,7 @@ func (s *service) resolveContext(ctx context.Context, q *dns.Msg) *dns.Msg {
 	}
 	s.queries.Add(1)
 	question := q.Question[0]
-	if question.Qclass != dns.ClassINET || question.Qtype == dns.TypeAXFR || question.Qtype == dns.TypeIXFR || question.Qtype == dns.TypeANY {
+	if !supportedQuestion(q) {
 		return response(q, dns.RcodeRefused)
 	}
 	name := canonical(question.Name)

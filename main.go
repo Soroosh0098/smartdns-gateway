@@ -18,7 +18,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-const version = "0.6.0-dev"
+const version = "0.7.0-dev"
 
 var appLog = log.New(os.Stderr, "smartdns: ", log.LstdFlags)
 
@@ -124,7 +124,22 @@ func run() error {
 			tlsc = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: s.getCertificate}
 		}
 		srv := &dns.Server{Addr: net.JoinHostPort(ip.String(), port), Net: network, Handler: s, TLSConfig: tlsc, ReadTimeout: 4 * time.Second, WriteTimeout: 5 * time.Second, MaxTCPQueries: 128, UDPSize: 1232}
-		go func() { errCh <- srv.ListenAndServe() }()
+		if network == "udp" {
+			go func() { errCh <- srv.ListenAndServe() }()
+		} else {
+			// Bound accepted TCP/DoT connections before reading or TLS handshakes.
+			l, e := boundedListenLimit("tcp", srv.Addr, 128)
+			if e != nil {
+				return e
+			}
+			defer l.Close()
+			if tlsc != nil {
+				srv.Listener = tls.NewListener(l, tlsc)
+			} else {
+				srv.Listener = l
+			}
+			go func() { errCh <- srv.ActivateAndServe() }()
+		}
 	}
 	hserver := &http.Server{Addr: "127.0.0.1:8081", Handler: http.HandlerFunc(s.api), ErrorLog: log.New(io.Discard, "", 0), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 	go func() { errCh <- hserver.ListenAndServe() }()
