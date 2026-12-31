@@ -74,7 +74,8 @@ Disabled by default. Generate an independent administrator code on the local hos
 
 Save the displayed code privately and set **only the displayed `ADMIN_SHA256` digest** in `.env`. It must differ from every activation and DoH digest. Validate the configuration and recreate just the resolver (`docker compose up -d --no-deps resolver`). Visit `https://YOUR_DNS_HOST/admin.html` and enter the admin code. It stays in the tab's memory and is sent only in a TLS-protected Authorization header, never in the URL or local storage. Disconnect when finished. To disable, remove the hash and recreate the resolver.
 
-The dashboard shows active managed-device grants, active networks/relay counts, aggregate DNS and upstream attempt counters, cache statistics, rule count and uptime. It does not expose client IPs, DNS query names, credential hashes or browsing history. By default device modifications are operator-only via CLI and the admin API is read-only. A separate opt-in [managed mode](docs/management.md) enables transactional device and policy changes, one-time codes and a bounded configuration audit. Status is an aggregate snapshot, not an individual-device traffic monitor or proof that an external service is available.
+The dashboard shows active managed-device grants, active networks/relay counts, aggregate DNS and upstream attempt counters, cache statistics, rule count and uptime. It does not expose client IPs, DNS query names, credential hashes or browsing history. By default device modifications are operator-only via CLI and the admin API is read-only. A separate opt-in [managed mode](docs/management.md) enables transactional device and policy changes, one-time codes and a bounded configuration audit. The 0.4 preview adds offline migration, validated private backup and restore-candidate commands. Status is an aggregate snapshot, not an individual-device traffic monitor or proof that an external service is available.
+
 
 ## Policy and maintenance
 

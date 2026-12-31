@@ -18,7 +18,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-const version = "0.3.0-dev"
+const version = "0.4.0-dev"
 
 var appLog = log.New(os.Stderr, "smartdns: ", log.LstdFlags)
 
@@ -148,6 +148,11 @@ func main() {
 				appLog.Fatal(err)
 			}
 			return
+		case "management-import", "management-import-legacy", "management-validate", "management-backup", "management-restore":
+			if err := managementOps(os.Args[1:], os.Getenv, os.Stdout); err != nil {
+				appLog.Fatal(err)
+			}
+			return
 		case "management-init":
 			if err := managementInitCLI(os.Args[2:], os.Stdout); err != nil {
 				appLog.Fatal(err)
@@ -175,7 +180,7 @@ func main() {
 			fmt.Println("configuration valid")
 			return
 		default:
-			appLog.Fatal("usage: smartdns-gateway [version|check-config|device-add|device-revoke|device-list|admin-token|management-init]")
+			appLog.Fatal("usage: smartdns-gateway [version|check-config|device-add|device-revoke|device-list|admin-token|management-init|management-import|management-import-legacy|management-validate|management-backup|management-restore]")
 		}
 	}
 	if e := run(); e != nil {

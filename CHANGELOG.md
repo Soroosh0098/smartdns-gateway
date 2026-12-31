@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased (0.3.0 development)
+## Unreleased (0.4.0 development)
+
+- Operator-only validated import from file-mode and legacy shared activation configuration, private backup, validation and restore-candidate commands. No in-place overwrite.
+- Recovery revision advancement, restore audit event and explicit rollback instructions. Compiled CLI smoke test in CI.
+
+## 0.3.0 development
 
 - Explicit opt-in managed configuration with atomic private state, optimistic revision guards, device creation/rotation/revocation, and paired policy updates.
 - Bilingual admin controls, one-time device codes and bounded configuration-only audit. Legacy/read-only modes preserved.

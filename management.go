@@ -117,7 +117,7 @@ func prepareManaged(st managedState, portal string, admin [32]byte) (preparedSta
 			return p, errors.New("invalid audit")
 		}
 		switch a.Action {
-		case "initialize", "policy":
+		case "initialize", "policy", "restore":
 			if a.DeviceID != "" {
 				return p, errors.New("invalid audit device")
 			}
@@ -138,21 +138,9 @@ func prepareManaged(st managedState, portal string, admin [32]byte) (preparedSta
 }
 func readManaged(path string, portal string, admin [32]byte) (preparedState, error) {
 	var p preparedState
-	info, e := os.Lstat(path)
+	b, e := readRegularBounded(path, maxManagedBytes, true)
 	if e != nil {
-		return p, e
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxManagedBytes || info.Mode().Perm()&0077 != 0 {
-		return p, errors.New("managed file must be regular and private")
-	}
-	f, e := os.Open(path)
-	if e != nil {
-		return p, e
-	}
-	defer f.Close()
-	b, e := io.ReadAll(io.LimitReader(f, maxManagedBytes+1))
-	if e != nil || len(b) > maxManagedBytes {
-		return p, errors.New("managed state unreadable")
+		return p, errors.New("managed state unreadable or not private")
 	}
 	var st managedState
 	if e = decodeStrict(bytes.NewReader(b), &st); e != nil {
