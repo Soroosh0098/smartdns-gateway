@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0-dev
+
+- Separate authenticated whole-host recovery bundle created, verified and downloaded in Operations; includes gateway settings, custom certificate material, managed client/routing state, ad-block feed and backup schedule. Key stored separately.
+- Fresh isolated configuration recovery creates a new administrator and starts with zero historical client grants. Custom TLS must pass normal preflight; automatic certificates reissue.
+- Report invalid managed archives without deleting them, serialize gateway/backup control jobs and cap concurrent ad-block refresh work.
+
 ## 0.19.0-dev
 
 - Actual authenticated gateway configuration, assigned IPs/hostnames/aliases, trusted certificate upload, upstream, lease and cache changes.

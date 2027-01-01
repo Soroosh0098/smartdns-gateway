@@ -21,7 +21,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-const version = "0.19.0-dev"
+const version = "0.20.0-dev"
 
 var appLog = log.New(os.Stderr, "smartdns: ", log.LstdFlags)
 
@@ -237,6 +237,11 @@ func main() {
 			return
 		case "backup-daemon":
 			if err := backupDaemon(os.Args[2:], os.Getenv, os.Stdout); err != nil {
+				appLog.Fatal(err)
+			}
+			return
+		case "host-recovery-verify", "host-recovery-prepare":
+			if err := hostRecoveryOps(os.Args[1:], os.Getenv, os.Stdout); err != nil {
 				appLog.Fatal(err)
 			}
 			return

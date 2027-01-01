@@ -57,3 +57,19 @@ policy is changed by this roadmap.
   checks before adding IPv6 listeners or service aliases to a live server.
 - 0.16: implemented commit-gated signed development distribution, external builds and safe installation
   and upgrade tooling; stable 1.0 remains gated by independent validation.
+
+## Stable-release gates (after 0.19)
+
+- 0.17–0.19: client-sharing and renewal, optional ad-block data, multilingual
+  device guides and real gateway/backup/operations controls shipped.
+- 0.20: encrypted host recovery bundle, isolated fresh configuration recovery,
+  backup/control concurrency hardening; independent off-host bundle/key
+  verification and replacement-host start still required.
+- Before RC: review authentication, TLS and request boundaries; test bounded
+  load and failover; verify upgrades from exact deployed predecessor; prefer
+  signed update discovery and narrowly scoped deployment rather than giving
+  a public web process a host shell/Docker socket. Complete onboarding and
+  monitoring accessibility reviews and document unsupported device paths.
+- Before stable: independent review and representative physical-device tests;
+  verify independent disaster recovery and signed stable artifacts. No claim
+  of independent certification on self-test alone. Phase 0.14 remains skipped.

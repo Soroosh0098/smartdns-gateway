@@ -346,3 +346,11 @@ test('dashboard backup settings, manual backup and routing restore are actionabl
  await page.locator('#restore-apply').click();await page.locator('#ops-confirm').click();await expect(page.locator('#operations-modal')).toBeHidden();await expect(page.locator('.toast').getByText('Routing restored successfully; current client credentials preserved.',{exact:true})).toBeVisible();
  await page.locator('#ops-cache-clear').click();await page.locator('#ops-confirm').click();await expect(page.locator('.toast').getByText('Cache entries cleared: 3',{exact:true})).toBeVisible();
 });
+
+test('whole-host bundle creation and verification use the private backup worker',async({page,request})=>{
+ await request.post('/__fixture/dashboard');await login(page);await page.locator('#nav-operations').click();
+ await page.locator('#backup-host').click();await expect(page.locator('#operations-modal')).toContainText('Existing managed backups are not removed');await page.locator('#ops-confirm').click();
+ await expect(page.locator('#host-bundle-info')).toContainText('10 KiB');
+ await expect(page.locator('a[href="/api/admin/dashboard/host-download"]')).toBeVisible();
+ await page.getByRole('button',{name:'Verify host bundle',exact:true}).click();await page.locator('#ops-confirm').click();await expect(page.locator('#operations-modal')).toBeHidden();
+});

@@ -45,6 +45,8 @@ func (s *service) dashboardAPI(w http.ResponseWriter, r *http.Request) {
 			jsonReply(w, 200, map[string]any{"backup": status, "worker": dashboardQueue(backupDir)})
 		case "/api/admin/dashboard/download":
 			s.dashboardDownload(w, r, backupDir)
+		case "/api/admin/dashboard/host-download":
+			s.dashboardHostDownload(w, backupDir)
 		default:
 			http.NotFound(w, r)
 		}
@@ -101,6 +103,10 @@ func (s *service) dashboardAPI(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/admin/dashboard/gateway":
 		dir = gatewayDir
+		if s.dashboardPending("backup") {
+			http.Error(w, "backup operation pending", 409)
+			return
+		}
 		if job.Action != "apply-gateway" && job.Action != "restart" {
 			http.Error(w, "invalid gateway job", 400)
 			return
@@ -111,8 +117,12 @@ func (s *service) dashboardAPI(w http.ResponseWriter, r *http.Request) {
 		}
 	case "/api/admin/dashboard/backup":
 		dir = backupDir
+		if s.dashboardPending("gateway") {
+			http.Error(w, "gateway operation pending", 409)
+			return
+		}
 		switch job.Action {
-		case "backup-now", "backup-settings", "backup-verify", "backup-upload", "backup-delete", "restore-preview":
+		case "backup-now", "backup-settings", "backup-verify", "backup-upload", "backup-delete", "restore-preview", "host-backup", "host-verify":
 		default:
 			http.Error(w, "invalid backup job", 400)
 			return
@@ -284,6 +294,11 @@ func (s *service) dashboardRefreshAdblock(w http.ResponseWriter, r *http.Request
 		http.Error(w, "confirmation required", 400)
 		return
 	}
+	if !s.adblockRefreshing.CompareAndSwap(false, true) {
+		http.Error(w, "ad-block refresh already pending", 409)
+		return
+	}
+	defer s.adblockRefreshing.Store(false)
 	// Fixed official data URL only. No user-provided URL, proxy, redirects to
 	// alternate hosts, or executing downloaded content.
 	client := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -297,7 +312,12 @@ func (s *service) dashboardRefreshAdblock(w http.ResponseWriter, r *http.Request
 		http.Error(w, "rate limit", 429)
 		return
 	}
-	response, e := client.Get("https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/light-onlydomains.txt")
+	request, e := http.NewRequestWithContext(r.Context(), http.MethodGet, "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/light-onlydomains.txt", nil)
+	if e != nil {
+		http.Error(w, "download initialization failed", 503)
+		return
+	}
+	response, e := client.Do(request)
 	if e != nil {
 		http.Error(w, "official source unavailable; existing list retained", 503)
 		return
@@ -330,4 +350,22 @@ func (s *service) dashboardRefreshAdblock(w http.ResponseWriter, r *http.Request
 	}
 	s.adblock.Store(mountAdblock(cat, m.state.Adblock))
 	jsonReply(w, 200, s.adblockStatus())
+}
+
+func (s *service) dashboardHostDownload(w http.ResponseWriter, dir string) {
+	var info hostArchiveInfo
+	if s.dashboardArchives == "" || readDashboardJSON(filepath.Join(dir, "host-bundle.json"), &info, 2048) != nil {
+		http.Error(w, "host bundle unavailable", 404)
+		return
+	}
+	raw, e := readRegularBounded(filepath.Join(s.dashboardArchives, hostRecoveryName), hostRecoveryLimit, true)
+	sum := sha256.Sum256(raw)
+	if e != nil || len(raw) != info.Bytes || hex.EncodeToString(sum[:]) != info.SHA256 {
+		http.Error(w, "host bundle changed or unavailable; verify again", 409)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", "attachment; filename=smartdns-host.sdhost")
+	w.Header().Set("Content-Length", fmt.Sprint(len(raw)))
+	_, _ = w.Write(raw)
 }

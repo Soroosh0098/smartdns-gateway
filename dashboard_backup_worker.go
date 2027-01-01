@@ -31,11 +31,14 @@ type dashboardArchive struct {
 	SHA256   string    `json:"sha256"`
 }
 type dashboardBackupStatus struct {
-	Available bool                    `json:"available"`
-	Settings  dashboardBackupSettings `json:"settings"`
-	Archives  []dashboardArchive      `json:"archives"`
-	Error     string                  `json:"error,omitempty"`
-	Next      *time.Time              `json:"next,omitempty"`
+	Available           bool                    `json:"available"`
+	Settings            dashboardBackupSettings `json:"settings"`
+	Archives            []dashboardArchive      `json:"archives"`
+	Error               string                  `json:"error,omitempty"`
+	Next                *time.Time              `json:"next,omitempty"`
+	HostBundle          *hostArchiveInfo        `json:"hostBundle,omitempty"`
+	HostRecoveryEnabled bool                    `json:"hostRecoveryEnabled"`
+	InvalidArchives     int                     `json:"invalidArchives"`
 }
 type dashboardRestorePlan struct {
 	JobID          string    `json:"jobId"`
@@ -47,6 +50,7 @@ type dashboardRestorePlan struct {
 }
 type backupController struct {
 	queue, state, anchor, key, dir string
+	gatewayDir                     string
 	admin                          [32]byte
 	settings                       dashboardBackupSettings
 }
@@ -94,9 +98,16 @@ func (b backupController) list() (dashboardBackupStatus, error) {
 		return status, errors.New(status.Error)
 	}
 	status.Available = true
+	status.HostRecoveryEnabled = b.gatewayDir != ""
+	var host hostArchiveInfo
+	if readDashboardJSON(filepath.Join(b.queue, "host-bundle.json"), &host, 2048) == nil {
+		status.HostBundle = &host
+	}
 	for _, entry := range dir {
 		if info, e := b.archiveInfo(entry.Name(), a); e == nil {
 			status.Archives = append(status.Archives, info)
+		} else if dashboardArchiveName.MatchString(entry.Name()) {
+			status.InvalidArchives++
 		}
 	}
 	slices.SortFunc(status.Archives, func(a, b dashboardArchive) int { return b.At.Compare(a.At) })
@@ -133,6 +144,12 @@ func (b *backupController) job(job dashboardJob) dashboardResult {
 		return fail("Recovery key unavailable.")
 	}
 	switch job.Action {
+	case "host-backup", "host-verify":
+		info, e := b.hostBackup(job, a)
+		if e != nil {
+			return fail("Host recovery bundle could not be authenticated or written. Existing verified backup remains available where possible.")
+		}
+		return dashboardResult{OK: true, Message: "Host recovery bundle authenticated. Keep the independent recovery key and encrypted copy off-host.", Info: info}
 	case "backup-now":
 		info, e := b.sealCurrent("manual")
 		if e != nil {
@@ -224,7 +241,7 @@ func runBackupWorker(get func(string) string) error {
 	if jobs == "" || state == "" || e != nil || !validHostname(anchor) {
 		return errors.New("backup controller configuration invalid")
 	}
-	b := backupController{queue: filepath.Join(jobs, "backup"), state: state, anchor: anchor, admin: admin, key: "/keys/managed.recovery-key", dir: "/backups", settings: dashboardBackupSettings{Enabled: true, IntervalHours: 24, Retain: 14}}
+	b := backupController{gatewayDir: get("DASHBOARD_BACKUP_GATEWAY_DIR"), queue: filepath.Join(jobs, "backup"), state: state, anchor: anchor, admin: admin, key: "/keys/managed.recovery-key", dir: "/backups", settings: dashboardBackupSettings{Enabled: true, IntervalHours: 24, Retain: 14}}
 	var settings dashboardBackupSettings
 	if readDashboardJSON(filepath.Join(b.queue, "settings.json"), &settings, 1024) == nil && validBackupSettings(settings) {
 		b.settings = settings

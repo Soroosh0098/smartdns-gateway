@@ -31,6 +31,7 @@ type service struct {
 	certFile, keyFile                                                 string
 	adblock                                                           atomic.Pointer[adblockRuntime]
 	adblockBlocked                                                    atomic.Uint64
+	adblockRefreshing                                                 atomic.Bool
 	ip                                                                netip.Addr
 	ip6                                                               netip.Addr
 	aliases                                                           []string

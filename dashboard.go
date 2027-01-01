@@ -390,9 +390,11 @@ const dashboardCompose = `services:
     environment:
       MANAGED_STATE_PATH: /app/managed/state.json
       DASHBOARD_JOBS_PATH: /dashboard-jobs
+      DASHBOARD_BACKUP_GATEWAY_DIR: /dashboard-gateway
     volumes:
       - ./managed:/app/managed:ro
       - ./dashboard/jobs/backup:/dashboard-jobs/backup
+      - ./dashboard/gateway:/dashboard-gateway:ro
       - __KEY_DIR__
       - __ARCHIVE_RW__
     read_only: true

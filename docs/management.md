@@ -527,3 +527,55 @@ private gateway/certificate, key, job and archive directories. Do not reset
 the active gateway file or replay an old managed state when newer access
 changes exist. Controllers expose only authenticated job status; no secret
 or PEM is included in summaries.
+
+## Whole-host recovery (0.20 preview)
+
+Operations → Whole-host recovery creates and authenticates a distinct encrypted
+`latest-host.sdhost` bundle, separate from managed routing snapshots. It contains
+the gateway's current hostname/aliases, configured addresses, resolver settings,
+managed state (historical clients and credentials), custom TLS certificate/key
+when configured, ad-block feed and backup schedule. Automatic ACME certificates
+are reissued on a replacement host. The separately protected 32-byte recovery
+key is never included or served by the dashboard. Download the encrypted bundle
+to independent storage and protect the key separately. Only the dedicated latest
+host bundle is replaced on explicit creation; managed backup archives are not
+deleted. Explicit Verify authenticates the bundle and Download checks its exact
+verified SHA-256. Failed managed archive authentication is surfaced as a count;
+invalid files are retained for operator review.
+
+To enable this feature when upgrading a v0.19 installation, preserve its existing
+three-file Compose project and add only the following to the existing
+`backup-controller` service of the generated `dashboard/compose.dashboard.yaml`:
+
+- environment: `DASHBOARD_BACKUP_GATEWAY_DIR: /dashboard-gateway`
+- volumes: `./dashboard/gateway:/dashboard-gateway:ro`
+
+The backup worker remains network-isolated, read-only root, with no Docker
+socket and no Caddy admin socket. Do not regenerate the live dashboard directory.
+Validate Compose and review all mounts before recreating the intended services.
+Existing installations without this mount show the host bundle control disabled.
+
+For independent verification on a trusted machine with the previously verified
+binary, set `PUBLIC_HOSTNAME` to the **original installation anchor** (not a
+later primary alias). The bundle and key must be private regular files:
+
+```sh
+smartdns-gateway host-recovery-verify /private/key /private/host.sdhost
+smartdns-gateway host-recovery-prepare /private/key /private/host.sdhost /private/new-config NEW_PUBLIC_IPV4 IPV6_OR_DASH
+```
+
+Preparation writes a new private directory, not an existing installation. It
+generates a **new admin credential**, restores routing and filtering settings,
+validates gateway/certificate configuration and leaves **zero authorized
+historical clients** and no roaming journal. Historical clients in a bundle
+may have been revoked since its creation; do not casually reactivate them.
+Read the new credentials locally; never place them in Git. For a live,
+independently verified release stage, use the prepared `managed`, `dashboard`,
+`.env` and `credentials.txt` only after the `.recovery-prepared` marker exists.
+Do not overwrite a running installation. Review the recovered routing policy,
+configure external DNS records and IP allocation, validate Compose and Caddy,
+then start the fresh dedicated service and enroll authorized clients again.
+Expired/untrusted imported custom certificates fail preflight; an operator must
+provide a valid replacement or deliberately choose automatic mode. A host
+recovery test of configuration alone does not establish external DNS, ACME,
+provider, independent-key ownership, or actual replacement-host uptime.
