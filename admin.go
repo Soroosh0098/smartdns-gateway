@@ -71,6 +71,7 @@ type adminStatus struct {
 	UpstreamSuccesses         uint64             `json:"upstreamSuccesses"`
 	UpstreamFailures          uint64             `json:"upstreamFailures"`
 	Cache                     cacheStatus        `json:"cache"`
+	Resolution                resolutionSnapshot `json:"resolution"`
 	HTTPRateLimited           uint64             `json:"httpRateLimited"`
 	ProbeRateLimited          uint64             `json:"probeRateLimited"`
 	ActivationRateLimited     uint64             `json:"activationRateLimited"`
@@ -99,6 +100,7 @@ func (s *service) adminStatus(now time.Time) adminStatus {
 		x.Goroutines = runtimeSamples[3].Value.Uint64()
 	}
 	x.UpstreamHealth = s.upstreamSnapshots()
+	x.Resolution = s.resolutionSnapshot()
 	cert, _ := s.certCache.get(now, s.domain, s.loadCertificate)
 	x.Certificate = summarizeCertificate(cert, s.domain, now)
 	x.HTTPRateLimited = s.httpRateLimited.Load()

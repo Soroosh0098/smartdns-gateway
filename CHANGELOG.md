@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.0-dev
+
+- Privacy-preserving DNS completion latency buckets, average and p95 upper bound, cache hit ratio, SERVFAIL/refused counts and upstream saturation indicators in live reliability.
+- Bounded synthetic load test (100,000-entry filter and 32 concurrent workers), verified local TLS failover and cache regression coverage.
+- Authenticated on-demand official GitHub release discovery, bounded responses and strict tag/channel parsing. Metadata is explicitly separate from artifact verification; web process cannot update host containers.
+
 ## 0.20.0-dev
 
 - Separate authenticated whole-host recovery bundle created, verified and downloaded in Operations; includes gateway settings, custom certificate material, managed client/routing state, ad-block feed and backup schedule. Key stored separately.

@@ -102,6 +102,7 @@ func (s *service) forward(ctx context.Context, q *dns.Msg) *dns.Msg {
 	case s.dnsSlots <- struct{}{}:
 		defer func() { <-s.dnsSlots }()
 	default:
+		s.dnsBusy.Add(1)
 		return response(q, dns.RcodeServerFailure)
 	}
 	question := q.Question[0]

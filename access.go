@@ -45,6 +45,7 @@ type service struct {
 	roamingWrites                                                     sourceBudget
 	policyPreviews                                                    sourceBudget
 	adminSessions                                                     adminSessionStore
+	releaseDiscovery                                                  releaseDiscoveryCache
 	httpRateLimited, probeRateLimited, activationRateLimited          atomic.Uint64
 	certCache                                                         certificateCache
 	onboardingOnce                                                    sync.Once
@@ -77,6 +78,8 @@ type service struct {
 	adminHash                                                         [32]byte
 	started                                                           time.Time
 	queries, upstreamAttempts, upstreamSuccesses, upstreamFailures    atomic.Uint64
+	resolution                                                        resolutionMetrics
+	dnsBusy                                                           atomic.Uint64
 }
 
 var forbidden = []netip.Prefix{

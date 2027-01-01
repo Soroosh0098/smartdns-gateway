@@ -49,6 +49,8 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case r.URL.Path == "/api/admin/releases":
+		s.releaseCheckAPI(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/admin/dashboard/"):
 		s.dashboardAPI(w, r)
 	case r.URL.Path == "/api/admin/management/adblock/preview":

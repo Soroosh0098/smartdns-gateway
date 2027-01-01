@@ -116,3 +116,18 @@ This validates the archive and builds a separately tagged candidate using
 the verified prebuilt binary only. It never writes to the live state, tags
 the live image or restarts services. Use the exact predecessor/state
 compatibility and rollback procedure before switching.
+
+## Dashboard release discovery (0.21)
+
+Operations → Release & upgrade status checks published stable and preview tags
+from the repository's fixed official GitHub Releases API
+([API documentation](https://docs.github.com/en/rest/releases/releases)).
+No credentials, received URLs, executable downloads or shell commands are used.
+The response is bounded, draft and malformed tags are ignored, and release links
+are constructed from a fixed repository prefix. The result is public release
+metadata, not a Sigstore or artifact verification. Same-version preview builds
+are not silently classified as newer. Only a higher semantic version or channel
+stage is marked newer. Deploy through the existing trusted verification,
+staging and rollback procedure; the web process has no Docker socket or
+host-execution ability. A local operator with independently verified artifacts
+must perform the container switch. No automatic self-update is enabled.

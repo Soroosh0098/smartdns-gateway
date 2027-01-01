@@ -21,3 +21,17 @@ External TLS upstream connectivity was not verified from the isolated cloud netw
 - Reproduced the architectural failure using a verified HTTP/2 TLS connection first routed to GitHub raw content, then reused for a different origin covered by the same certificate. The second website request produced Fastly 500 instead of a fresh SNI route. This is connection coalescing, not proof of a DNS poisoning event or a server-account problem.
 - Added exact direct-host precedence to both DNS rewriting and SNI selection. Positive tests exercise forwarded DNS for the exact exception and synthetic A records for other selected hosts. Invalid or oversized direct lists cannot partially change the active policy. Linux race tests, vet and govulncheck passed (68.6% coverage in the Linux test profile).
 - A direct exception requires the host to be reachable directly. It does not solve all shared-IP coalescing cases, and it does not change or intercept encrypted TLS streams. Existing browser connections can require reopening after a policy update.
+
+## Release-readiness load fixtures (0.21 preview)
+
+`go test -run 'TestBoundedResolutionLoad|TestConcurrentVerifiedUpstreamFailover' -v .`
+runs 16,000 internal synthetic DNS resolutions with 32 workers and a
+100,000-entry filter, followed by 240 distinct queries with 16 workers
+against two actual loopback TLS upstreams (first returns SERVFAIL, second
+returns valid answers), then 240 cached lookups. The separate saturation
+check fills every upstream slot and verifies a direct policy response still
+completes. Assertions check counts/results and safety, not a fragile elapsed
+time threshold. These are isolated fixtures, not a public load test or a claim
+about production client RTT. The admin reliability view shows the mean and
+coarse p95 bucket upper bound of completed in-process requests, plus cache
+ratio and upstream capacity pressure; no per-client or per-domain history.

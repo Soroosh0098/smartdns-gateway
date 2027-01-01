@@ -28,11 +28,13 @@ func (s *service) resolve(q *dns.Msg) *dns.Msg { return s.resolveContext(context
 func (s *service) resolveContext(ctx context.Context, q *dns.Msg) *dns.Msg {
 	return s.resolveFrom(ctx, q, netip.Addr{})
 }
-func (s *service) resolveFrom(ctx context.Context, q *dns.Msg, source netip.Addr) *dns.Msg {
+func (s *service) resolveFrom(ctx context.Context, q *dns.Msg, source netip.Addr) (result *dns.Msg) {
 	if q.Response || q.Opcode != dns.OpcodeQuery || len(q.Question) != 1 {
 		return response(q, dns.RcodeFormatError)
 	}
 	s.queries.Add(1)
+	started := time.Now()
+	defer func() { s.resolution.record(time.Since(started), result) }()
 	question := q.Question[0]
 	if !supportedQuestion(q) {
 		return response(q, dns.RcodeRefused)
@@ -75,7 +77,7 @@ func (s *service) resolveFrom(ctx context.Context, q *dns.Msg, source netip.Addr
 			return response(q, dns.RcodeSuccess)
 		}
 	}
-	result := s.forward(ctx, q)
+	result = s.forward(ctx, q)
 	if s.adblockAlias(filter, result) {
 		s.adblockBlocked.Add(1)
 		return response(q, dns.RcodeNameError)

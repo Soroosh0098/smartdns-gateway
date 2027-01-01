@@ -241,7 +241,7 @@ test('operations separates runtime estimates and offline recovery without exposi
  await expect(page.getByText('Encrypted managed-state recovery',{exact:true})).toBeVisible();
  await expect(page.getByText('Recovery never enables an old revoked credential.',{exact:false})).toBeVisible();
  await expect(page.locator('#policyForm')).toBeHidden();
- await page.locator('#nav-diagnostics').click();await expect(page.locator('#diagnostics-metrics')).toBeVisible();await expect(page.getByText('1.1.1.1:853',{exact:true})).toBeVisible();await page.locator('#live-sampling').click();await expect(page.locator('#live-sampling')).toHaveAttribute('aria-pressed','true');await page.locator('#live-sampling').click();await expect(page.locator('#live-sampling')).toHaveAttribute('aria-pressed','false');
+ await page.locator('#nav-diagnostics').click();await expect(page.locator('#diagnostics-metrics')).toBeVisible();await expect(page.getByRole('heading',{name:'Resolver performance',exact:true})).toBeVisible();await expect(page.getByText('≤ 10 ms',{exact:true})).toBeVisible();await expect(page.getByText('1.1.1.1:853',{exact:true})).toBeVisible();await page.locator('#live-sampling').click();await expect(page.locator('#live-sampling')).toHaveAttribute('aria-pressed','true');await page.locator('#live-sampling').click();await expect(page.locator('#live-sampling')).toHaveAttribute('aria-pressed','false');
 });
 
 test('client onboarding QR, platform radios and read-only device status',async({page,request})=>{
@@ -353,4 +353,12 @@ test('whole-host bundle creation and verification use the private backup worker'
  await expect(page.locator('#host-bundle-info')).toContainText('10 KiB');
  await expect(page.locator('a[href="/api/admin/dashboard/host-download"]')).toBeVisible();
  await page.getByRole('button',{name:'Verify host bundle',exact:true}).click();await page.locator('#ops-confirm').click();await expect(page.locator('#operations-modal')).toBeHidden();
+});
+
+test('authenticated update discovery distinguishes metadata from verified rollout',async({page})=>{
+ await login(page);await page.locator('#nav-operations').click();
+ await page.locator('#check-releases').click();
+ await expect(page.locator('#release-check')).toContainText('v1.0.0-rc.1');
+ await expect(page.locator('#release-check')).toContainText('Newer version');
+ await expect(page.locator('#release-check')).toContainText('Published release metadata is not artifact verification');
 });

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 case "${1:-}" in --docker) docker_test=true;; --without-docker) docker_test=false;; *) echo "Use --docker or --without-docker" >&2; exit 2;; esac
 umask 077
 root=$(pwd)
-prior=6fc778005598014ebdaccde40b3a5ab06839c9e9 # exact verified v0.19 deployed predecessor
+prior=577187a781206dfb34c1cc7a34b931a09b06b321 # exact verified v0.20 deployed predecessor
 current=$(git rev-parse HEAD)
 test -z "$(git status --porcelain)"
 git cat-file -e "$prior^{commit}"
