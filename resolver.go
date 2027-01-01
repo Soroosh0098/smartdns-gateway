@@ -50,6 +50,11 @@ func (s *service) resolveFrom(ctx context.Context, q *dns.Msg, source netip.Addr
 		m.RecursionAvailable = false
 		return m
 	}
+	filter := s.adblockFor(name, decision)
+	if filter != nil && filter.blocked(name) {
+		s.adblockBlocked.Add(1)
+		return response(q, dns.RcodeNameError)
+	}
 	if decision.Action == "relay" {
 		switch question.Qtype {
 		case dns.TypeA:
@@ -70,7 +75,12 @@ func (s *service) resolveFrom(ctx context.Context, q *dns.Msg, source netip.Addr
 			return response(q, dns.RcodeSuccess)
 		}
 	}
-	return s.forward(ctx, q)
+	result := s.forward(ctx, q)
+	if s.adblockAlias(filter, result) {
+		s.adblockBlocked.Add(1)
+		return response(q, dns.RcodeNameError)
+	}
+	return result
 }
 
 // Bootstrap provides only the portal's own public address before activation.

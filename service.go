@@ -22,6 +22,7 @@ func makeService(cfg config, domains []string) *service {
 	s.installRuleIndexLocked(policySet{Domains: domains, DirectHosts: keys})
 	if cfg.management != nil {
 		s.installRuleIndexLocked(cfg.management.state.ruleSet())
+		s.adblock.Store(mountAdblock(cfg.adblockCatalog, cfg.management.state.Adblock))
 		// Restore static grants from validated managed state first. No
 		// journal writes occur here. Then load only matching roaming grants.
 		_, policies, _ := normalizeAccess(cfg.management.state.Access, cfg.devices, cfg.management.state.Revision)

@@ -100,3 +100,36 @@ const clientFA={
 };
 Object.assign(adminTranslations.en,clientEN);Object.assign(portalTranslations.en,clientEN);
 Object.assign(adminTranslations.fa,clientFA);Object.assign(portalTranslations.fa,clientFA);
+
+Object.assign(adminTranslations.en,{
+ nav_adblock:'Ad blocking',desc_adblock:'Optional network-wide ad and tracker protection, independent from routing policies.',
+ adblockKicker:'PRIVACY PROTECTION',adblockTitle:'DNS ad blocker',adblockIntro:'Block known advertising, tracking and unwanted domains with a locally validated list.',
+ adblockOn:'Enabled',adblockOff:'Disabled',adblockEntries:'List domains',adblockBlocked:'Blocked since restart',adblockExceptions:'Allowlist exceptions',
+ adblockReady:'A validated domain list is installed and ready.',adblockUnavailable:'No validated list is loaded. Install a private domain-list file using the operator guide, then reload the service.',
+ adblockLimits:'Explicit routing and deny policies take priority. DNS filters cannot remove ads served from the same hostname as wanted content, and apps using another DNS server can bypass DNS filtering.',
+ adblockConfigure:'Configure ad blocker',adblockGlobal:'Changes apply to all authorized clients using this gateway. Disabling restores ordinary DNS filtering behavior immediately; cached client answers may need to expire.',
+ adblockExceptionHelp:'One domain per line, including subdomains automatically. Exceptions bypass only the ad blocker, not manually denied routing rules. Maximum 256.',
+ adblockListInfo:'List source and integrity',adblockFeed:'Recommended independent feed:',adblockSkipped:'Public suffixes excluded',adblockUpdateHelp:'The operator can validate and replace the separately installed list, then send SIGHUP. Invalid updates leave the last accepted in-memory list active.',
+ adblockLookup:'Check a domain',adblockLookupHelp:'Preview the saved filtering decision without issuing a DNS query or recording browsing activity.',
+ adblockWouldBlock:'Would block through DNS ad filtering',adblockWouldAllow:'Not blocked by the ad filter',adblockListed:'Domain appears in the list',adblockNotListed:'Domain not listed',adblockExcepted:'Allowlist exception matches',adblockNotExcepted:'No allowlist exception matches',adblockManualPriority:'Explicit routing policy takes priority (manual deny may still block)',adblockDefaultRoute:'Default DNS routing',
+ adblockTooMany:'Use at most 256 exceptions.',adblockFailed:'Could not save ad blocker settings. Check the entries and refresh if necessary.',adblock:'Ad blocking'
+});
+Object.assign(adminTranslations.fa,{
+ nav_adblock:'مسدودسازی تبلیغات',desc_adblock:'محافظت اختیاری در برابر تبلیغات و ردیاب‌ها، مستقل از قواعد مسیریابی.',
+ adblockKicker:'حفاظت از حریم خصوصی',adblockTitle:'مسدودکننده تبلیغات DNS',adblockIntro:'دامنه‌های تبلیغاتی، ردیابی و ناخواسته را با فهرست محلی اعتبارسنجی‌شده مسدود کنید.',
+ adblockOn:'فعال',adblockOff:'غیرفعال',adblockEntries:'دامنه‌های فهرست',adblockBlocked:'مسدودشده از راه‌اندازی',adblockExceptions:'استثناهای مجاز',
+ adblockReady:'فهرست اعتبارسنجی‌شده آماده است.',adblockUnavailable:'فهرست معتبر بارگذاری نشده. اپراتور باید فایل فهرست را نصب و سرویس را بازخوانی کند.',
+ adblockLimits:'قواعد دستی مسیریابی و منع اولویت دارند. تبلیغات هم‌دامنه با محتوا و برنامه‌هایی که از DNS دیگری استفاده می‌کنند ممکن است مسدود نشوند.',
+ adblockConfigure:'تنظیم مسدودکننده تبلیغات',adblockGlobal:'تغییر برای همه کاربران مجاز این درگاه اعمال می‌شود. با غیرفعال‌سازی، رفتار DNS عادی بازمی‌گردد؛ کش دستگاه ممکن است مدتی باقی بماند.',
+ adblockExceptionHelp:'هر خط یک دامنه است و زیردامنه‌ها نیز مجاز می‌شوند. استثنا فقط فیلتر تبلیغات را دور می‌زند، نه قواعد منع دستی. حداکثر ۲۵۶ دامنه.',
+ adblockListInfo:'منبع و صحت فهرست',adblockFeed:'منبع مستقل پیشنهادی:',adblockSkipped:'پسوندهای عمومی حذف‌شده',adblockUpdateHelp:'اپراتور می‌تواند فهرست اعتبارسنجی‌شده را جایگزین و با SIGHUP بازخوانی کند؛ نسخه نامعتبر جایگزین فهرست فعال نمی‌شود.',
+ adblockLookup:'بررسی دامنه',adblockLookupHelp:'تصمیم فیلتر ذخیره‌شده را بدون ارسال درخواست DNS یا ثبت تاریخچه مرور بررسی کنید.',
+ adblockWouldBlock:'توسط فیلتر تبلیغات DNS مسدود می‌شود',adblockWouldAllow:'توسط فیلتر تبلیغات مسدود نمی‌شود',adblockListed:'دامنه در فهرست است',adblockNotListed:'دامنه در فهرست نیست',adblockExcepted:'در فهرست مجاز است',adblockNotExcepted:'استثنای مجاز ندارد',adblockManualPriority:'قاعده دستی مسیریابی اولویت دارد (منع دستی همچنان اعمال می‌شود)',adblockDefaultRoute:'مسیریابی پیش‌فرض',
+ adblockTooMany:'حداکثر ۲۵۶ استثنا وارد کنید.',adblockFailed:'ذخیره تنظیمات ناموفق بود. ورودی‌ها را بررسی کنید.',adblock:'مسدودسازی تبلیغات'
+});
+adminTranslations.en.sectionGuides.adblock=['Review list readiness and the aggregate blocked counter.','Enable the filter explicitly, add exceptions for false positives, and preview a domain.','Manual routing and deny rules remain authoritative; DNS filtering does not remove all advertising.'];
+adminTranslations.fa.sectionGuides.adblock=['آمادگی فهرست و شمارنده کلی مسدودسازی را بررسی کنید.','فیلتر را فعال و دامنه‌های استثنا را تعیین کنید.','قواعد دستی اولویت دارند و همه تبلیغات توسط DNS قابل حذف نیستند.'];
+Object.assign(portalTranslations.en,{adblockPortalOn:'DNS ad filtering enabled',adblockPortalOff:'DNS ad filtering off'});
+Object.assign(portalTranslations.fa,{adblockPortalOn:'فیلتر تبلیغات DNS فعال است',adblockPortalOff:'فیلتر تبلیغات DNS غیرفعال است'});
+Object.assign(portalTranslations.en,{guideLanguage:'en',guideSearch:'Search devices and platforms',guideNoMatch:'No platforms match your search.',guideSteps:'Setup steps',guideVerify:'Verify the DNS path',guideRollback:'Restore your previous settings',guideVendor:'Official platform documentation'});
+Object.assign(portalTranslations.fa,{guideLanguage:'fa',guideSearch:'جستجوی دستگاه و سیستم‌عامل',guideNoMatch:'دستگاهی مطابق جستجو یافت نشد.',guideSteps:'مراحل تنظیم',guideVerify:'بررسی مسیر واقعی DNS',guideRollback:'بازگرداندن تنظیمات قبلی',guideVendor:'راهنمای رسمی سازنده'});

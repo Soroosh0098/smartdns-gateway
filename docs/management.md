@@ -375,3 +375,71 @@ memory and pauses on other views. Per-upstream aggregates describe actual
 resolver attempts rather than synthetic traffic, and never identify client
 addresses or queried names. Certificate expiry is a warning, not a claim of
 external availability.
+
+## Ad blocking (0.18 preview)
+
+The optional gateway-wide ad/tracker filter is disabled until explicitly enabled.
+It has a separate data file, independent of routing policy, and does not
+change which clients are authorized. Do53, DoT and authenticated DoH share the
+same resolver filtering path. A listed default-route DNS question gets
+NXDOMAIN. For default-route responses, CNAME/DNAME and HTTPS/SVCB targets
+are also evaluated. Protected gateway/probe names and explicit manual routing
+rules take precedence; manual deny rules are still enforced. Allowlist entries
+match a domain and its subdomains, and override only this optional filter.
+A browser/application using another DNS resolver is not filtered. DNS cannot
+separate ads embedded in the same hostname as desired content.
+
+### Install or update a separate list
+
+Use only a public, authorized, trusted list in one ASCII domain per line format
+(with optional comment lines starting with #). A conservative source is
+[HaGeZi Multi Light](https://github.com/hagezi/dns-blocklists#-multi-light-basic-protection)
+(the independent list's license is GPL-3.0). The project does not redistribute
+it in binaries, images, source, or release archives. Retrieve it directly as
+data from the source's linked CDN; do not execute any content. Administrators
+are responsible for any source licensing when distributing their own data.
+
+For the supplied managed Compose installation, the list path is
+`managed/state.json.adblock.txt`. From the project root on a trusted host,
+stage the download in the **same private managed directory** (mode 0700,
+file mode 0600), verify it using the matching installed trusted binary, and
+only then atomically replace the list. Example:
+
+```sh
+umask 077
+tmp=$(mktemp managed/.adblock-stage-XXXXXX)
+curl --fail --location --proto '=https' --proto-redir '=https' \
+  --max-time 120 --max-filesize 8388608 \
+  'https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/light-onlydomains.txt' \
+  -o "$tmp"
+./bin/smartdns-gateway-linux adblock-validate "$tmp"
+# Stop if validation fails. Record the reported SHA-256 and preserve the
+# prior data file privately before replacement, if present.
+mv "$tmp" managed/state.json.adblock.txt
+docker compose -f compose.yaml -f compose.management.yaml kill -s HUP resolver
+```
+
+Run these commands one at a time, or under `set -e`, so a validation failure
+does not reach mv. The validator rejects invalid syntax, IPs, URLs, wildcard
+notation, empty/oversized files, and more than 250,000 entries. Broad public
+suffix entries are excluded and reported. Review count and checksum in the
+admin panel. Only the optional list is reloaded by managed SIGHUP; it never
+reloads or changes credential or routing state. A bad reload retains the last
+active in-memory list. Keep the prior file until the new list is verified.
+If an enabled filter's list is missing or invalid at restart, configuration
+validation fails rather than silently pretending to block.
+
+In **Ad blocking**, inspect availability and list size, open Configure,
+enable/disable the setting and enter exceptions. Save requires current
+revision and admin authentication. Use Check a domain for a read-only
+decision preview (no upstream lookup). Counts are aggregate per-process and
+do not record queried domains, IPs or client browsing history. The public
+portal shows the configured filter state, not proof that a particular
+browser is using it.
+
+Managed encrypted backups protect the small settings and exception list,
+not this independent public dataset; preserve the verified file/checksum
+separately. Whole-host recovery defaults to filtering off until a list is
+installed and enabled. A current-state recovery candidate retains its
+settings. Older binaries cannot read newly written adblock settings/audit
+events; never replay an outdated access snapshot after newer client edits.

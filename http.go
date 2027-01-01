@@ -49,6 +49,8 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case r.URL.Path == "/api/admin/management/adblock/preview":
+		s.adblockPreview(w, r)
 	case r.URL.Path == "/api/admin/management/client-share":
 		s.adminClientShare(w, r)
 	case r.Method == "POST" && r.URL.Path == "/api/client/share":
@@ -59,7 +61,7 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 		s.adminSessionAPI(w, r)
 	case r.URL.Path == "/api/admin/management/policy/preview" || r.URL.Path == "/api/admin/management/policy/history":
 		s.policyInspectionAPI(w, r)
-	case r.URL.Path == "/api/admin/management" || r.URL.Path == "/api/admin/management/device" || r.URL.Path == "/api/admin/management/policy":
+	case r.URL.Path == "/api/admin/management" || r.URL.Path == "/api/admin/management/device" || r.URL.Path == "/api/admin/management/policy" || r.URL.Path == "/api/admin/management/adblock":
 		s.managementAPI(w, r)
 	case r.Method == "GET" && r.URL.Path == "/api/admin/status":
 		s.adminAPI(w, r)
@@ -70,7 +72,7 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/api/onboarding.png":
 		s.onboardingQR(w)
 	case r.Method == "GET" && r.URL.Path == "/api/config":
-		config := map[string]any{"hostname": host, "primaryHostname": s.domain, "address": s.ip.String(), "leaseSeconds": int(s.leaseTTL.Seconds())}
+		config := map[string]any{"hostname": host, "primaryHostname": s.domain, "address": s.ip.String(), "leaseSeconds": int(s.leaseTTL.Seconds()), "adblockEnabled": s.adblock.Load().active()}
 		if s.ip6.IsValid() {
 			config["addressIPv6"] = s.ip6.String()
 		}

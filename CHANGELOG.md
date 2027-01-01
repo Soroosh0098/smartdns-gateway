@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0-dev
+
+- Optional managed DNS ad/tracker filtering from a separately validated local domain feed, disabled by default; revision-checked settings, exceptions, preview and aggregate counts.
+- Atomic list reload with previous in-memory snapshot retained on errors; broad public suffix protection and cached CNAME/SVCB answer checks.
+- Searchable original setup guides for 12 platform types, with device-specific verification, restoration steps and personal DoH URL copy.
+
 ## 0.17.0-dev
 
 - Modal client create/edit/renew/revoke/rotate and policy confirmations.

@@ -13,6 +13,7 @@ import (
 
 type config struct {
 	management              *management
+	adblockCatalog          adblockCatalog
 	persistRoaming          bool
 	customCertificate       bool
 	ip                      netip.Addr
@@ -115,6 +116,10 @@ func loadConfig(get func(string) string) (config, error) {
 		c.devices = p.devices
 		c.directHosts = p.direct
 		c.management = &management{path: managedPath, writes: writes == "true", state: p.state}
+		c.adblockCatalog, e = optionalAdblock(managedPath+".adblock.txt", p.state.Adblock)
+		if e != nil {
+			return c, e
+		}
 		for _, policy := range p.state.Access {
 			if policy.StaticIP == c.ip.String() {
 				return c, errors.New("static client IP cannot be the gateway address")

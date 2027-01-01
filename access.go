@@ -26,6 +26,8 @@ type lease struct {
 }
 type service struct {
 	management                                                     *management
+	adblock                                                        atomic.Pointer[adblockRuntime]
+	adblockBlocked                                                 atomic.Uint64
 	ip                                                             netip.Addr
 	ip6                                                            netip.Addr
 	aliases                                                        []string

@@ -70,6 +70,10 @@ The default is `UPSTREAMS='tls://1.1.1.1:853#one.one.one.one,tls://8.8.8.8:853#d
 
 `CACHE_SIZE=1024` (0 disables, maximum 4096) and `CACHE_MAX_TTL=10m` (1s–1h) control a bounded in-memory LRU cache with an additional approximate 8 MiB memory-cost cap. Record TTLs age; negative entries require an enclosing SOA and use its minimum/TTL ([RFC 2308](https://www.rfc-editor.org/info/rfc2308/)). Truncated responses, zero TTL, excessive size, network/server failures, and EDNS options are not cached. CD/DO/AD request variations are kept separate. The cache is not a DNSSEC validator, does not persist to disk and never caches the synthetic policy/probe responses. The gateway still trusts its configured resolver and does not hide traffic from that resolver.
 
+## Optional DNS ad blocking
+
+Managed installations can install a separately sourced and validated domain list, then explicitly enable filtering in the **Ad blocking** panel. Manual routing and deny policies remain authoritative, private DNS authorization is unchanged, and the filter is off by default. The dashboard offers an exception list, aggregate counts and non-query domain preview. See [operator setup and list updates](docs/management.md#ad-blocking-018-preview).
+
 ## Administration dashboard (optional)
 
 Disabled by default. Generate an independent administrator code on the local host:

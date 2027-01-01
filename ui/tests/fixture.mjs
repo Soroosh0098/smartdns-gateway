@@ -18,7 +18,7 @@ function ruleDecision(host,rules){
  return {action:'direct',ruleType:'default',match:''};
 }
 function reset(){
- state={active:false,revision:1,domains:['example.org'],directHosts:['www.example.org'],relayHosts:[],directSuffixes:[],denyHosts:[],denySuffixes:[],policyHistory:[],devices:['phone'],access:[],writes:true,managed:true,audit:[{revision:1,action:'initialize',at:'2026-01-01T00:00:00Z'}],codes:new Map(),counter:0,probes:new Map(),observe:false,probeRequests:0,sessions:new Set()};
+ state={active:false,revision:1,adblock:{available:true,enabled:false,entries:102126,skipped:5,sha256:'f'.repeat(64),exceptions:[],blocked:0},domains:['example.org'],directHosts:['www.example.org'],relayHosts:[],directSuffixes:[],denyHosts:[],denySuffixes:[],policyHistory:[],devices:['phone'],access:[],writes:true,managed:true,audit:[{revision:1,action:'initialize',at:'2026-01-01T00:00:00Z'}],codes:new Map(),counter:0,probes:new Map(),observe:false,probeRequests:0,sessions:new Set()};
 }
 reset();
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
@@ -40,7 +40,7 @@ http.createServer(async(req,res)=>{
   if(p==='/api/onboarding.png'){res.writeHead(200,{'Content-Type':'image/png'});return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==','base64'));}
   if(p==='/api/client/share'){const b=await body(req);const id=[...state.codes].find(([,v])=>v.activation===b.code)?.[0];if(!id)return json(res,403,{ok:false});const a=state.access.find(x=>x.id===id)||{};const codes=state.codes.get(id);return json(res,200,{profile:{device:id,label:a.label,expiresAt:a.expiresAt,active:false},share:{codes,link:'https://dns.example.net/#client='+codes.activation,dohUrl:'https://dns.example.net/dns-query/'+codes.doh}});}
   if(p==='/api/client/status'){const b=await body(req);if(b.code!==activation)return json(res,403,{ok:false});return json(res,200,{ok:true,profile:{device:'phone',label:'Example phone',active:state.active,leaseSeconds:state.active?21600:0,permanent:false,mode:'device'}});}
-  if(p==='/api/config')return json(res,200,{hostname:'dns.example.net',address:'203.0.113.10',leaseSeconds:21600});
+  if(p==='/api/config')return json(res,200,{hostname:'dns.example.net',address:'203.0.113.10',leaseSeconds:21600,adblockEnabled:state.adblock.enabled});
   if(p==='/api/access')return json(res,200,{active:state.active});
   if(p==='/api/activate'){const b=await body(req);if(b.code!==activation)return json(res,403,{ok:false});state.active=true;return json(res,200,{ok:true,leaseSeconds:21600,profile:{device:'phone',label:'Example phone',active:true,leaseSeconds:21600,permanent:false,mode:'device'}});}
   if(p==='/api/probe'&&req.method==='POST'){let token=(++state.counter).toString(16).padStart(32,'0');state.probes.set(token,false);return json(res,200,{token});}
@@ -71,7 +71,9 @@ http.createServer(async(req,res)=>{
    if(p==='/api/admin/gateway/preview'&&req.method==='POST'&&state.managed){const b=await body(req);if(b.revision!==state.revision)return json(res,409,{error:'revision'});if(!/^[a-z0-9.-]+\.[a-z]+$/i.test(b.hostname))return json(res,400,{error:'hostname'});return json(res,200,{hostname:b.hostname.toLowerCase(),address:'203.0.113.10',revision:state.revision,changed:true,policyCompatible:b.hostname!=='example.org',dnsVerified:false,certificateVerified:false,applied:false});}
    if(!state.managed)return json(res,404,{error:'not enabled'});
    if(p==='/api/admin/management/client-share'){const b=await body(req),codes=state.codes.get(b.id);if(!codes)return json(res,404,{error:'legacy'});return json(res,200,{codes,link:'https://dns.example.net/#client='+codes.activation,dohUrl:'https://dns.example.net/dns-query/'+codes.doh,qr:Array.from({length:29},(_,r)=>Array.from({length:29},(_,c)=>(r+c)%2===0))});}
-   if(p==='/api/admin/management')return json(res,200,{revision:state.revision,writeEnabled:state.writes,...rulesFrom(state),policyHistory:state.policyHistory.map(h=>({revision:h.revision,at:h.at,ruleCount:policyKeys.reduce((n,k)=>n+h.rules[k].length,0)})),devices:state.devices,audit:state.audit,access:state.access,defaultLeaseSeconds:21600,roamingPersistent:true});
+   if(p==='/api/admin/management')return json(res,200,{revision:state.revision,writeEnabled:state.writes,adblock:state.adblock,...rulesFrom(state),policyHistory:state.policyHistory.map(h=>({revision:h.revision,at:h.at,ruleCount:policyKeys.reduce((n,k)=>n+h.rules[k].length,0)})),devices:state.devices,audit:state.audit,access:state.access,defaultLeaseSeconds:21600,roamingPersistent:true});
+   if(p==='/api/admin/management/adblock/preview'){const b=await body(req),hostname=b.hostname.toLowerCase(),listed=hostname==='ads.example.net'||hostname.endsWith('.ads.example.net'),excepted=state.adblock.exceptions.some(x=>hostname===x||hostname.endsWith('.'+x)),policyOverride=ruleDecision(hostname,rulesFrom(state)).ruleType!=='default';return json(res,200,{hostname,listed,excepted,policyOverride,enabled:state.adblock.enabled,wouldBlock:state.adblock.enabled&&listed&&!excepted&&!policyOverride});}
+   if(p==='/api/admin/management/adblock'&&req.method==='PUT'){if(!state.writes)return json(res,403,{});const b=await body(req);if(b.revision!==state.revision)return json(res,409,{});state.adblock={...state.adblock,...b.adblock};state.revision++;return json(res,200,{revision:state.revision});}
    if(p==='/api/admin/management/policy/preview'){
     const b=await body(req);if(b.revision!==state.revision)return json(res,409,{error:'revision conflict'});
     const rules=b.rules||rulesFrom(state);

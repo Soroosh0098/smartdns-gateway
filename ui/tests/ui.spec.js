@@ -248,7 +248,7 @@ test('client onboarding QR, platform radios and read-only device status',async({
  await page.goto('/');
  await expect(page.getByAltText('QR code for the public gateway portal')).toBeVisible();
  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href','/api/favicon.svg');
- await page.getByRole('radio',{name:'Windows',exact:false}).check();
+ await page.locator('input[name=platform][value=windows]').check();
  await expect(page.getByText('Use the active adapter.',{exact:false})).toBeVisible();
  await page.getByRole('radio',{name:'Check access only'}).check();
  await page.locator('#code').fill(activation);
@@ -305,4 +305,30 @@ test('legacy client credentials can be imported without rotation',async({page})=
  await expect(page.locator('#import-client-codes')).toBeVisible();
  await page.locator('#import-activation').fill(activation);await page.locator('#import-doh').fill('b'.repeat(64));await page.locator('#import-client-codes button').click();
  await expect(page.locator('#activationCode')).toHaveText(activation);await expect(page.locator('#dohCode')).toHaveText('b'.repeat(64));
+});
+
+test('optional adblock settings, domain preview and exceptions',async({page,context})=>{
+ const errors=detectErrors(page);
+ await login(page);await page.locator('#nav-adblock').click();
+ await expect(page.locator('#adblock-state')).toHaveText('Disabled');
+ await page.locator('#adblock-edit').click();await page.locator('#adblock-on').check();await page.keyboard.press('Escape');
+ await expect(page.locator('#adblock-state')).toHaveText('Disabled');
+ await page.locator('#adblock-edit').click();await page.locator('#adblock-on').check();await page.locator('#adblock-save').click();
+ await expect(page.locator('#adblock-modal')).toBeHidden();await expect(page.locator('#adblock-state')).toHaveText('Enabled');
+ await page.locator('#adblock-host').fill('ads.example.net');await page.locator('#adblock-preview').click();
+ await expect(page.locator('#adblock-result')).toContainText('Would block through DNS ad filtering');
+ await page.locator('#adblock-edit').click();await page.locator('#adblock-exceptions').fill('ads.example.net');await page.locator('#adblock-save').click();
+ await page.locator('#adblock-preview').click();await expect(page.locator('#adblock-result')).toContainText('Not blocked by the ad filter');
+ await page.reload();await expect(page.locator('#adblock-state')).toHaveText('Enabled');
+ const portal=await context.newPage();await portal.goto('/');await expect(portal.locator('#portal-adblock')).toHaveText('DNS ad filtering enabled');await portal.close();
+ expect(errors).toEqual([]);
+});
+test('expanded device guides are searchable with verification and restore instructions', async({page})=>{
+ await page.goto('/');await page.locator('#guide-search').fill('PlayStation');
+ await page.locator('input[name=platform][value=playstation]').check();
+ await expect(page.getByText('Test Internet Connection',{exact:false}).first()).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Restore your previous settings'})).toBeVisible();
+ await page.locator('#guide-search').fill('TD-LTE');await page.locator('input[name=platform][value=tdlte]').check();
+ await expect(page.getByText('Carrier NAT and changing public IPs',{exact:false})).toBeVisible();
+ await page.locator('#guide-search').fill('iPhone');await page.locator('input[name=platform][value=iphone]').check();await expect(page.getByText('It does not configure cellular DNS.',{exact:false})).toBeVisible();
 });

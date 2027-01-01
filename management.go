@@ -40,6 +40,7 @@ type managedState struct {
 	Devices        []deviceEntry    `json:"devices"`
 	Audit          []auditEvent     `json:"audit"`
 	Access         []deviceAccess   `json:"access,omitempty"`
+	Adblock        *adblockSettings `json:"adblock,omitempty"`
 }
 type management struct {
 	mu     sync.Mutex
@@ -107,13 +108,17 @@ func prepareManaged(st managedState, portal string, admin [32]byte) (preparedSta
 		return p, e
 	}
 	st.Access = access
+	st.Adblock, e = normalizeAdblock(st.Adblock)
+	if e != nil {
+		return p, e
+	}
 	var last uint64
 	for _, a := range st.Audit {
 		if a.Revision <= last || a.Revision > st.Revision || a.At.IsZero() {
 			return p, errors.New("invalid audit")
 		}
 		switch a.Action {
-		case "initialize", "policy", "restore":
+		case "initialize", "policy", "restore", "adblock":
 			if a.DeviceID != "" {
 				return p, errors.New("invalid audit device")
 			}
@@ -210,17 +215,18 @@ func (s *service) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
 }
 
 type managementRequest struct {
-	Revision       uint64          `json:"revision"`
-	Action         string          `json:"action,omitempty"`
-	ID             string          `json:"id,omitempty"`
-	Domains        []string        `json:"domains,omitempty"`
-	DirectHosts    []string        `json:"directHosts,omitempty"`
-	RelayHosts     []string        `json:"relayHosts,omitempty"`
-	DirectSuffixes []string        `json:"directSuffixes,omitempty"`
-	DenyHosts      []string        `json:"denyHosts,omitempty"`
-	DenySuffixes   []string        `json:"denySuffixes,omitempty"`
-	Access         *accessEdit     `json:"access,omitempty"`
-	Codes          *generatedCodes `json:"codes,omitempty"`
+	Revision       uint64           `json:"revision"`
+	Action         string           `json:"action,omitempty"`
+	ID             string           `json:"id,omitempty"`
+	Domains        []string         `json:"domains,omitempty"`
+	DirectHosts    []string         `json:"directHosts,omitempty"`
+	RelayHosts     []string         `json:"relayHosts,omitempty"`
+	DirectSuffixes []string         `json:"directSuffixes,omitempty"`
+	DenyHosts      []string         `json:"denyHosts,omitempty"`
+	DenySuffixes   []string         `json:"denySuffixes,omitempty"`
+	Access         *accessEdit      `json:"access,omitempty"`
+	Codes          *generatedCodes  `json:"codes,omitempty"`
+	Adblock        *adblockSettings `json:"adblock,omitempty"`
 }
 type generatedCodes struct {
 	Activation string `json:"activation"`
@@ -260,12 +266,13 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonReply(w, 200, map[string]any{"revision": m.state.Revision, "writeEnabled": m.writes, "domains": m.state.Domains, "directHosts": m.state.DirectHosts,
 			"relayHosts": emptyRuleList(m.state.RelayHosts), "directSuffixes": emptyRuleList(m.state.DirectSuffixes), "denyHosts": emptyRuleList(m.state.DenyHosts), "denySuffixes": emptyRuleList(m.state.DenySuffixes), "policyHistory": historySummaries(m.state.PolicyHistory),
-			"shareable": shareable, "devices": ids, "audit": m.state.Audit, "access": access, "defaultLeaseSeconds": int64(s.leaseTTL.Seconds()), "roamingPersistent": s.roamingPath != ""})
+			"adblock": s.adblockStatus(), "shareable": shareable, "devices": ids, "audit": m.state.Audit, "access": access, "defaultLeaseSeconds": int64(s.leaseTTL.Seconds()), "roamingPersistent": s.roamingPath != ""})
 		return
 	}
 	device := r.Method == "POST" && r.URL.Path == "/api/admin/management/device"
 	policy := r.Method == "PUT" && r.URL.Path == "/api/admin/management/policy"
-	if !device && !policy {
+	adblock := r.Method == "PUT" && r.URL.Path == "/api/admin/management/adblock"
+	if !device && !policy && !adblock {
 		http.Error(w, "method not allowed", 405)
 		return
 	}
@@ -310,7 +317,23 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 	next.Access = slices.Clone(next.Access)
 	event := auditEvent{Revision: next.Revision + 1, At: now.UTC()}
 	var codes *generatedCodes
-	if device {
+	if req.Adblock != nil && !adblock {
+		http.Error(w, "invalid adblock request", 400)
+		return
+	}
+	if adblock {
+		if req.Adblock == nil || req.ID != "" || req.Action != "" || req.Access != nil || req.Codes != nil || req.Domains != nil || req.DirectHosts != nil || req.RelayHosts != nil || req.DirectSuffixes != nil || req.DenyHosts != nil || req.DenySuffixes != nil {
+			http.Error(w, "invalid adblock request", 400)
+			return
+		}
+		current := s.adblock.Load()
+		if req.Adblock.Enabled && (current == nil || len(current.catalog.domains) == 0) {
+			http.Error(w, "adblock list not installed", 409)
+			return
+		}
+		next.Adblock = req.Adblock
+		event.Action = "adblock"
+	} else if device {
 		if !validDeviceID(req.ID) || req.Domains != nil || req.DirectHosts != nil || req.RelayHosts != nil || req.DirectSuffixes != nil || req.DenyHosts != nil || req.DenySuffixes != nil {
 			http.Error(w, "invalid device request", 400)
 			return
@@ -519,6 +542,14 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 	s.domainMu.Lock()
 	s.mu.Lock()
 	s.installRuleIndexLocked(prepared.state.ruleSet())
+	if adblock {
+		current := s.adblock.Load()
+		var catalog adblockCatalog
+		if current != nil {
+			catalog = current.catalog
+		}
+		s.adblock.Store(mountAdblock(catalog, prepared.state.Adblock))
+	}
 	s.replaceAccessLocked(prepared.devices, prepared.policies, prepared.state.Revision)
 	m.state = prepared.state
 	s.mu.Unlock()

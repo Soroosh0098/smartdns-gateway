@@ -107,3 +107,19 @@ locally under the existing API route and retain the restrictive CSP.
 The read-only POST /api/client/status endpoint requires the activation
 credential and returns only its current-network device profile, not other
 devices sharing an IP. It does not create, renew or move a grant.
+
+## Device-specific connection guides (0.18 preview)
+
+The portal includes searchable guides for Android, Windows 10/11, iPhone/iPad,
+macOS, Linux, standalone Windows Server, Xbox, PlayStation, smart television,
+Wi-Fi router, TD-LTE/cellular modem and custom browser DoH. Each guide separates
+activation, device settings, actual verification, platform limitations and
+steps for restoring the old configuration. The portal uses the configured
+gateway IP/hostname, or the current authenticated client's private DoH URL;
+it never treats the placeholder as a working credential. Guides are original,
+with optional links to applicable official vendor documentation. Physical
+devices and firmware versions may expose different menus. A browser or
+another device's successful test does not prove that the target device is using
+the same resolver. Manual iPhone Wi-Fi DNS does not cover cellular traffic.
+DNS is not a full-traffic VPN and does not establish third-party account or
+regional eligibility.

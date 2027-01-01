@@ -7,6 +7,7 @@ import { GatewaySettings } from '../lib/gateway-settings';
 import { Operations } from '../lib/operations';
 import { Reliability } from '../lib/reliability';
 import { ClientSharing } from '../lib/client-sharing';
+import { AdblockPanel } from '../lib/adblock';
 
 const ruleKinds={domains:'relaySuffix',relayHosts:'relayExact',directHosts:'directExact',directSuffixes:'directSuffix',denyHosts:'denyExact',denySuffixes:'denySuffix'};
 const ruleKeys=Object.keys(ruleKinds);
@@ -107,9 +108,9 @@ export default function Admin() {
     if(resetAccess)setAccessDraft(old=>accessDraftFor(nextManaged,old.id));
     if(!sectionsReady.current){
       const requested=window.location.hash.slice(1);
-      const allowed=['overview','devices','gateway','diagnostics','operations',...(nextManaged?['policies','audit']:[])];
+      const allowed=['overview','devices','gateway','diagnostics','operations',...(nextManaged?['policies','audit','adblock']:[])];
       setSection(allowed.includes(requested)?requested:'overview');sectionsReady.current=true;
-    }else if(!nextManaged){setSection(old=>['policies','audit'].includes(old)?'overview':old);}
+    }else if(!nextManaged){setSection(old=>['policies','audit','adblock'].includes(old)?'overview':old);}
     setPreviousStatus(lastStatus.current);lastStatus.current=nextStatus;setSamples(old=>{const tail=old.at(-1);if(tail?.sampledAt===nextStatus.sampledAt)return old;return [...(tail&&tail.startedAt!==nextStatus.startedAt?[]:old),nextStatus].slice(-60);});setStatus(nextStatus);setManaged(nextManaged);setUpdated(new Date());setConflicted(false);
     setDraft(old=>!nextManaged||resetDraft||!old.dirty?savedDraft(nextManaged):old);
     if(!nextManaged){setManageMessage('');setCodes(null);}
@@ -137,8 +138,8 @@ export default function Admin() {
     return ()=>clearInterval(timer);
   },[liveSampling,section,busy,updated]);
   async function modify(path,method,payload) {
-    if(!managed?.writeEnabled||conflicted)return;
-    const ctrl=begin();if(!ctrl)return;setCodes(null);setManageMessage('');
+    if(!managed?.writeEnabled||conflicted)return false;
+    const ctrl=begin();if(!ctrl)return false;setCodes(null);setManageMessage('');
     try{
       const data=await api('/api/admin/management'+path,{method,body:payload,signal:ctrl.signal});
       if(!current(ctrl))return;
@@ -151,12 +152,14 @@ export default function Admin() {
       setManageMessage('saved');if(path==='/device'){setDeviceModal(false);setShareError('');}
       await snapshot(ctrl,{resetDraft:path==='/policy',resetAccess:path==='/device'&&payload.id===accessDraft.id});
       if(data.codes&&current(ctrl)){setDeviceId(payload.id);setShareModal(true);try{const result=await api('/api/admin/management/client-share',{method:'POST',body:{id:payload.id},signal:ctrl.signal});if(current(ctrl))setShare(result);}catch{if(current(ctrl)){setShare({codes:data.codes,link:window.location.origin+'/#client='+data.codes.activation,dohUrl:window.location.origin+'/dns-query/'+data.codes.doh});setShareError('shareFailed');}}}
+      return current(ctrl);
     }catch(error){
       if(current(ctrl)){
         if(error.status===401){clearPrivate();setMessage('sessionExpired');}
         else if(payload.action==='share-import'&&error.status===400){setShareError('importMismatch');}
         else {setConflicted(true);setManageMessage(error.status===409?'conflict':'manageFailed');}
       }
+    return false;
     }finally{finish(ctrl);}
   }
   async function logout() {
@@ -242,7 +245,7 @@ export default function Admin() {
   function decisionLabel(d){return t['decision_'+d.action]||d.action;}
   function winningRule(d){return t['winner_'+d.ruleType]||d.ruleType;}
   const num=n=>new Intl.NumberFormat(language).format(n);
-  const navSections=[['overview','01'],['devices','02'],...(managed?[['policies','03']]:[]),['gateway','04'],['diagnostics','05'],['operations','06'],...(managed?[['audit','07']]:[])];
+  const navSections=[['overview','01'],['devices','02'],...(managed?[['policies','03']]:[]),['gateway','04'],['diagnostics','05'],['operations','06'],...(managed?[['audit','07'],['adblock','08']]:[])];
   const navigate=id=>{if(!['diagnostics','operations'].includes(id))setLiveSampling(false);setDeviceModal(false);setRuleModal(false);closeShare();setConfirmation(null);setSection(id);window.history.replaceState(null,'','#'+id);};
   return <><Head><title>SmartDNS Gateway | Administration</title><meta name="description" content="Private resolver administration."/></Head>
     <main className="shell admin">
@@ -257,6 +260,7 @@ export default function Admin() {
           {section==='overview'&&<><Metrics status={status} t={t} language={language}/><section className="panel overview-summary"><h3>{t.quickActions}</h3><div className="quick-grid">{navSections.filter(([id])=>id!=='overview').map(([id])=><button type="button" className="quick-link" key={id} onClick={()=>{navigate(id);requestAnimationFrame(()=>document.getElementById('nav-'+id)?.focus());}}><strong>{t['nav_'+id]}</strong><span>{t['desc_'+id]}</span><span aria-hidden="true" className="quick-arrow">→</span></button>)}</div></section></>}
           {section==='diagnostics'&&<><Reliability status={status} samples={samples} live={liveSampling} setLive={setLiveSampling} t={t} language={language}/><Metrics status={status} t={t} language={language} diagnostics/><section className="panel"><h3>{t.diagnosticsNoteTitle}</h3><p className="muted">{t.diagnosticsNote}</p></section></>}
           {section==='operations'&&<><Reliability status={status} samples={samples} live={liveSampling} setLive={setLiveSampling} t={t} language={language}/><Operations status={status} previous={previousStatus} t={t} language={language} managed={managed}/></>}
+          {section==='adblock'&&managed&&<AdblockPanel managed={managed} writeDisabled={writeDisabled} busy={busy} language={language} t={t} onSave={payload=>modify('/adblock','PUT',payload)} onUnauthorized={()=>{clearPrivate();setMessage('sessionExpired');}}/>}
           {section==='gateway'&&<GatewaySettings t={t} language={language} managed={managed} updated={updated} onUnauthorized={()=>{clearPrivate();setMessage('sessionExpired');}}/>}
         <div hidden={section!=='devices'}><Devices status={status} managed={managed} t={t} language={language} writeDisabled={writeDisabled} search={deviceSearch} onSearch={setDeviceSearch} onAction={openClient}/></div>
         {managed&&<section className="management" id="management" hidden={!["devices","policies","audit"].includes(section)}>

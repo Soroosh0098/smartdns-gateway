@@ -97,6 +97,7 @@ func recoveryCandidate(backup preparedState, latest *preparedState, floor uint64
 	state := backup.state
 	state.Devices = []deviceEntry{}
 	state.Access = nil
+	state.Adblock = nil // A lost host may not have the same optional list; enable deliberately.
 	state.PolicyHistory = nil
 	if latest != nil {
 		if floor < latest.state.Revision || latest.state.Revision < backup.state.Revision {

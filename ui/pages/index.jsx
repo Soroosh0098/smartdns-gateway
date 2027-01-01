@@ -91,7 +91,7 @@ export default function Portal() {
         <h2 id="status" role="status">{t[probe]}</h2><p className="muted hero-detail">{t[probe + 'Detail']}</p>
         <button id="check" className="button" type="button" disabled={checking} onClick={()=>runProbe()}>{checking ? t.testing : t.test}</button>
         <p id="access" className="access-indicator" role="status">{t[access]}</p>
-        <p className="muted">{t.distinction}</p>
+        <p className="muted">{t.distinction}</p>{typeof config?.adblockEnabled==='boolean'&&<p className="badge" id="portal-adblock">{config.adblockEnabled?t.adblockPortalOn:t.adblockPortalOff}</p>}
         <div className="actions"><button id="system-check" className="button secondary" type="button" onClick={()=>runProbe(true)}>{t.systemTest}</button></div>
         {manualToken&&<div className="one-time" id="system-instructions"><p>{t.systemInstructions}</p><pre dir="ltr">nslookup {manualToken}.probe.{window.location.hostname}</pre><CopyButton value={'nslookup '+manualToken+'.probe.'+window.location.hostname} label={t.copy} copied={t.copied}/><p className="muted">{t.nxdomain}</p></div>}
 
@@ -103,7 +103,7 @@ export default function Portal() {
         {[['address', t.serverAddress, t.addressHint], ['hostname', t.serverHostname, t.hostnameHint], ...(config?.addressIPv6?[['addressIPv6',t.ipv6Address,t.ipv6Hint]]:[])].map(([key,label,hint]) =>
           <article className="panel endpoint" key={key}><p className="eyebrow">{label}</p><div className="endpoint-value"><strong id={'server-'+key} dir="ltr">{config?.[key] || (configFailed ? t.unavailable : t.loading)}</strong>{config?.[key] && <CopyButton value={config[key]} label={t.copy} copied={t.copied}/>}</div><p className="muted">{hint}</p></article>)}
       </section>
-      <div className="portal-guide-grid"><SetupGuide config={config} t={t}/><section className="panel qr-panel"><p className="eyebrow">{t.onboardKicker}</p><h2>{t.onboardTitle}</h2><p className="muted">{t.onboardDetail}</p>{config&&<><img className="onboarding-qr" width="216" height="216" src="/api/onboarding.png" alt={t.qrAlt}/><p className="public-url" dir="ltr">https://{config.primaryHostname||config.hostname}/</p><CopyButton value={'https://'+(config.primaryHostname||config.hostname)+'/'} label={t.copy} copied={t.copied}/></>}<p className="muted small-print">{t.qrPrivacy}</p></section></div>
+      <div className="portal-guide-grid"><SetupGuide config={config} personal={personal?.share} t={t}/><section className="panel qr-panel"><p className="eyebrow">{t.onboardKicker}</p><h2>{t.onboardTitle}</h2><p className="muted">{t.onboardDetail}</p>{config&&<><img className="onboarding-qr" width="216" height="216" src="/api/onboarding.png" alt={t.qrAlt}/><p className="public-url" dir="ltr">https://{config.primaryHostname||config.hostname}/</p><CopyButton value={'https://'+(config.primaryHostname||config.hostname)+'/'} label={t.copy} copied={t.copied}/></>}<p className="muted small-print">{t.qrPrivacy}</p></section></div>
       <Toast text={activation&&activation!=='activating'?t[activation]:''} kind={['activationSuccess','profileLoaded'].includes(activation)?'success':'error'} dismiss={t.dismiss}/>
       <footer>{t.privacy} · <a href="/admin.html">{t.admin}</a></footer>
     </main></>;

@@ -21,7 +21,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-const version = "0.17.0-dev"
+const version = "0.18.0-dev"
 
 var appLog = log.New(os.Stderr, "smartdns: ", log.LstdFlags)
 
@@ -67,7 +67,11 @@ func run() error {
 			case <-hup:
 			}
 			if cfg.management != nil {
-				appLog.Print("managed policy is updated through management API; reload ignored")
+				if e := s.reloadAdblock(); e != nil {
+					appLog.Print("adblock reload rejected or list unavailable; previous configuration retained")
+				} else {
+					appLog.Printf("adblock list reloaded: %d entries", s.adblockStatus().Entries)
+				}
 				continue
 			}
 			if cfg.devicesPath != "" {
@@ -221,6 +225,11 @@ func main() {
 				appLog.Fatal(err)
 			}
 			return
+		case "adblock-validate":
+			if err := validateAdblockCommand(os.Args[2:], os.Stdout); err != nil {
+				appLog.Fatal(err)
+			}
+			return
 		case "version":
 			fmt.Println("SmartDNS Gateway v" + version)
 			return
@@ -235,7 +244,7 @@ func main() {
 			fmt.Println("configuration valid")
 			return
 		default:
-			appLog.Fatal("usage: smartdns-gateway [version|check-config|gateway-check|gateway-render-caddy|backup-daemon|recovery-keygen|recovery-seal|recovery-verify|recovery-prepare|device-add|device-revoke|device-list|admin-token|management-init|management-import|management-import-legacy|management-validate|management-backup|management-restore]")
+			appLog.Fatal("usage: smartdns-gateway [version|adblock-validate|check-config|gateway-check|gateway-render-caddy|backup-daemon|recovery-keygen|recovery-seal|recovery-verify|recovery-prepare|device-add|device-revoke|device-list|admin-token|management-init|management-import|management-import-legacy|management-validate|management-backup|management-restore]")
 		}
 	}
 	if e := run(); e != nil {
