@@ -26,6 +26,7 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - run: sh scripts/test-caddy-logging.sh
       - run: sh scripts/test-caddy-networking.sh
+      - run: sh scripts/test-dashboard-caddy.sh
       - run: sh -n scripts/install-verified.sh && sh -n scripts/stage-upgrade.sh
       - run: sh scripts/test-management-recovery.sh
       - name: Build and verify static Next.js UI

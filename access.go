@@ -25,54 +25,57 @@ type lease struct {
 	static map[string]time.Time
 }
 type service struct {
-	management                                                     *management
-	adblock                                                        atomic.Pointer[adblockRuntime]
-	adblockBlocked                                                 atomic.Uint64
-	ip                                                             netip.Addr
-	ip6                                                            netip.Addr
-	aliases                                                        []string
-	aliasCertCaches                                                map[string]*certificateCache
-	hash                                                           [32]byte
-	dohHash                                                        [32]byte
-	domain                                                         string
-	leaseTTL                                                       time.Duration
-	httpPublic, httpDoH, httpAdmin                                 sourceBudget
-	probeCreation, activationAttempts, adminLoginAttempts          sourceBudget
-	roamingWrites                                                  sourceBudget
-	policyPreviews                                                 sourceBudget
-	adminSessions                                                  adminSessionStore
-	httpRateLimited, probeRateLimited, activationRateLimited       atomic.Uint64
-	certCache                                                      certificateCache
-	onboardingOnce                                                 sync.Once
-	onboardingPNG                                                  []byte
-	customCertificate                                              bool
-	domains                                                        []string
-	directHosts                                                    map[string]bool
-	ruleIndex                                                      policyIndex
-	domainMu                                                       sync.RWMutex
-	bootstrapWindow                                                time.Time
-	bootstrapCount                                                 int
-	mu                                                             sync.Mutex
-	leases                                                         map[netip.Addr]*lease
-	probes                                                         map[string]probe
-	dnsSlots                                                       chan struct{}
-	proxySlots                                                     chan struct{}
-	devices                                                        map[string]deviceCredential
-	devicePolicies                                                 map[string]deviceAccess
-	roamingPath                                                    string
-	leaseRevision                                                  uint64
-	persistedRevision                                              uint64
-	persistedRoaming                                               map[string]roamingGrant
-	roamingLastCheckpoint                                          time.Time
-	roamingRestored                                                int
-	roamingCheckpointFailures                                      uint64
-	relayConns                                                     map[netip.Addr]map[net.Conn]struct{}
-	upstreams                                                      []upstreamConfig
-	upstreamHealth                                                 [4]upstreamCounters
-	cache                                                          *dnsCache
-	adminHash                                                      [32]byte
-	started                                                        time.Time
-	queries, upstreamAttempts, upstreamSuccesses, upstreamFailures atomic.Uint64
+	management                                                        *management
+	dashboard                                                         *dashboardGateway
+	dashboardPath, dashboardJobs, dashboardArchives, installationHost string
+	certFile, keyFile                                                 string
+	adblock                                                           atomic.Pointer[adblockRuntime]
+	adblockBlocked                                                    atomic.Uint64
+	ip                                                                netip.Addr
+	ip6                                                               netip.Addr
+	aliases                                                           []string
+	aliasCertCaches                                                   map[string]*certificateCache
+	hash                                                              [32]byte
+	dohHash                                                           [32]byte
+	domain                                                            string
+	leaseTTL                                                          time.Duration
+	httpPublic, httpDoH, httpAdmin                                    sourceBudget
+	probeCreation, activationAttempts, adminLoginAttempts             sourceBudget
+	roamingWrites                                                     sourceBudget
+	policyPreviews                                                    sourceBudget
+	adminSessions                                                     adminSessionStore
+	httpRateLimited, probeRateLimited, activationRateLimited          atomic.Uint64
+	certCache                                                         certificateCache
+	onboardingOnce                                                    sync.Once
+	onboardingPNG                                                     []byte
+	customCertificate                                                 bool
+	domains                                                           []string
+	directHosts                                                       map[string]bool
+	ruleIndex                                                         policyIndex
+	domainMu                                                          sync.RWMutex
+	bootstrapWindow                                                   time.Time
+	bootstrapCount                                                    int
+	mu                                                                sync.Mutex
+	leases                                                            map[netip.Addr]*lease
+	probes                                                            map[string]probe
+	dnsSlots                                                          chan struct{}
+	proxySlots                                                        chan struct{}
+	devices                                                           map[string]deviceCredential
+	devicePolicies                                                    map[string]deviceAccess
+	roamingPath                                                       string
+	leaseRevision                                                     uint64
+	persistedRevision                                                 uint64
+	persistedRoaming                                                  map[string]roamingGrant
+	roamingLastCheckpoint                                             time.Time
+	roamingRestored                                                   int
+	roamingCheckpointFailures                                         uint64
+	relayConns                                                        map[netip.Addr]map[net.Conn]struct{}
+	upstreams                                                         []upstreamConfig
+	upstreamHealth                                                    [4]upstreamCounters
+	cache                                                             *dnsCache
+	adminHash                                                         [32]byte
+	started                                                           time.Time
+	queries, upstreamAttempts, upstreamSuccesses, upstreamFailures    atomic.Uint64
 }
 
 var forbidden = []netip.Prefix{

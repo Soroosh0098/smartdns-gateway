@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.0-dev
+
+- Actual authenticated gateway configuration, assigned IPs/hostnames/aliases, trusted certificate upload, upstream, lease and cache changes.
+- Private Caddy Unix-socket controller with validated typed jobs, durable configuration, resolver restart verification and rollback. No Docker socket.
+- Separate network-isolated encrypted backup controller: schedules, retention, manual backup, authenticated import/download/verify, safe routing restore and selected deletion.
+- Real cache clear, controlled restart and fixed-source ad-block refresh.
+
 ## 0.18.0-dev
 
 - Optional managed DNS ad/tracker filtering from a separately validated local domain feed, disabled by default; revision-checked settings, exceptions, preview and aggregate counts.

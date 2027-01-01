@@ -305,6 +305,10 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if s.dashboardPending("gateway") {
+		http.Error(w, "gateway operation pending", 409)
+		return
+	}
 	if req.Revision != m.state.Revision || req.Revision >= maxRevision {
 		http.Error(w, "revision conflict; refresh", 409)
 		return

@@ -123,3 +123,19 @@ another device's successful test does not prove that the target device is using
 the same resolver. Manual iPhone Wi-Fi DNS does not cover cellular traffic.
 DNS is not a full-traffic VPN and does not establish third-party account or
 regional eligibility.
+
+## Actual dashboard operations (0.19)
+
+With the private controller containers connected, use Edit configuration in
+Gateway & certificates to submit real hostname, address, TLS, lease, cache
+and upstream changes. The worker returns a result only after validation and
+post-apply health checks. Settings are persisted and the previous hostname
+remains an alias. The old read-only preview is still useful for checking
+policy conflicts; applying is a distinct confirmed operation.
+
+Operations & recovery contains real backup settings, manual backup,
+authenticated verify/download/import, safe routing restore preview and
+confirmation, individual archive deletion, cache clear, restart and validated
+ad-block refresh. A job marked queued or pending is not yet a verified
+success. Older/standalone installs without the control services show an
+explicit unavailable state rather than a fake successful action.

@@ -21,7 +21,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-const version = "0.18.0-dev"
+const version = "0.19.0-dev"
 
 var appLog = log.New(os.Stderr, "smartdns: ", log.LstdFlags)
 
@@ -171,11 +171,26 @@ func run() error {
 	appLog.Print("private DNS, DoT, HTTPS routing and status API started; activation required")
 	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	select {
-	case <-stop.Done():
-		return nil
-	case err := <-errCh:
-		return err
+	var restart <-chan time.Time
+	if cfg.dashboard != nil {
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		restart = t.C
+	}
+	for {
+		select {
+		case <-restart:
+			v, e := readGateway(cfg.dashboardPath, cfg.installationHost)
+			if e == nil && v.Generation != cfg.dashboard.Generation {
+				appLog.Print("validated dashboard configuration committed; restarting resolver")
+				_ = hserver.Close()
+				return nil
+			}
+		case <-stop.Done():
+			return nil
+		case err := <-errCh:
+			return err
+		}
 	}
 }
 func main() {
@@ -202,6 +217,21 @@ func main() {
 				appLog.Fatal("usage: admin-token")
 			}
 			if err := adminToken(os.Stdout); err != nil {
+				appLog.Fatal(err)
+			}
+			return
+		case "dashboard-init":
+			if err := dashboardInit(os.Args[2:], os.Getenv, os.Stdout); err != nil {
+				appLog.Fatal(err)
+			}
+			return
+		case "dashboard-gateway-worker":
+			if err := runGatewayWorker(os.Getenv); err != nil {
+				appLog.Fatal(err)
+			}
+			return
+		case "dashboard-backup-worker":
+			if err := runBackupWorker(os.Getenv); err != nil {
 				appLog.Fatal(err)
 			}
 			return

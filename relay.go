@@ -114,7 +114,12 @@ func (s *service) getCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, e
 func (s *service) loadCertificate() (*tls.Certificate, error) { return s.loadCertificateFor(s.domain) }
 func (s *service) loadCertificateFor(host string) (*tls.Certificate, error) {
 	if s.customCertificate {
-		return verifyCertificatePair(customCertPath, customKeyPath, host, nil, time.Now())
+		cert, key := s.certFile, s.keyFile
+		if cert == "" {
+			cert = customCertPath
+			key = customKeyPath
+		}
+		return verifyCertificatePair(cert, key, host, nil, time.Now())
 	}
 	pattern := "/certs/caddy/certificates/*/" + host + "/" + host + ".crt"
 	paths, _ := filepath.Glob(pattern)

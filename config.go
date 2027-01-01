@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -12,25 +13,28 @@ import (
 )
 
 type config struct {
-	management              *management
-	adblockCatalog          adblockCatalog
-	persistRoaming          bool
-	customCertificate       bool
-	ip                      netip.Addr
-	ip6                     netip.Addr
-	aliases                 []string
-	domain                  string
-	activationHash, dohHash [32]byte
-	adminHash               [32]byte
-	leaseTTL                time.Duration
-	domainsPath             string
-	directHostsPath         string
-	directHosts             map[string]bool
-	devicesPath             string
-	devices                 map[string]deviceCredential
-	upstreams               []upstreamConfig
-	cacheSize               int
-	cacheTTL                time.Duration
+	management                                                        *management
+	dashboard                                                         *dashboardGateway
+	dashboardPath, dashboardJobs, dashboardArchives, installationHost string
+	certFile, keyFile                                                 string
+	adblockCatalog                                                    adblockCatalog
+	persistRoaming                                                    bool
+	customCertificate                                                 bool
+	ip                                                                netip.Addr
+	ip6                                                               netip.Addr
+	aliases                                                           []string
+	domain                                                            string
+	activationHash, dohHash                                           [32]byte
+	adminHash                                                         [32]byte
+	leaseTTL                                                          time.Duration
+	domainsPath                                                       string
+	directHostsPath                                                   string
+	directHosts                                                       map[string]bool
+	devicesPath                                                       string
+	devices                                                           map[string]deviceCredential
+	upstreams                                                         []upstreamConfig
+	cacheSize                                                         int
+	cacheTTL                                                          time.Duration
 }
 
 func validHostname(name string) bool {
@@ -59,6 +63,27 @@ func publicSuffix(name string) bool {
 func loadConfig(get func(string) string) (config, error) {
 	var c config
 	var err error
+	c.installationHost = canonical(get("PUBLIC_HOSTNAME"))
+	c.dashboardPath = get("DASHBOARD_GATEWAY_PATH")
+	c.dashboardJobs = get("DASHBOARD_JOBS_PATH")
+	c.dashboardArchives = get("DASHBOARD_ARCHIVES_PATH")
+	c.certFile = customCertPath
+	c.keyFile = customKeyPath
+	if c.dashboardPath != "" {
+		if get("MANAGED_STATE_PATH") == "" || c.dashboardJobs == "" {
+			return c, errors.New("dashboard requires managed state and private jobs")
+		}
+		v, e := readGateway(c.dashboardPath, c.installationHost)
+		if e != nil {
+			return c, errors.New("dashboard gateway configuration unreadable")
+		}
+		c.dashboard = &v
+		get = gatewayEnv(v, get)
+		if v.CertificateMode == "custom" {
+			c.certFile = filepath.Join(filepath.Dir(c.dashboardPath), "certs", v.CertificateID, "fullchain.pem")
+			c.keyFile = filepath.Join(filepath.Dir(c.dashboardPath), "certs", v.CertificateID, "key.pem")
+		}
+	}
 	c.ip, err = netip.ParseAddr(get("PUBLIC_IP"))
 	if err != nil || !c.ip.Is4() || !publicIP(c.ip) {
 		return c, errors.New("PUBLIC_IP must be a public IPv4 address")
@@ -82,7 +107,7 @@ func loadConfig(get func(string) string) (config, error) {
 	case "custom":
 		c.customCertificate = true
 		for _, host := range append([]string{c.domain}, c.aliases...) {
-			if _, err := verifyCertificatePair(customCertPath, customKeyPath, host, nil, time.Now()); err != nil {
+			if _, err := verifyCertificatePair(c.certFile, c.keyFile, host, nil, time.Now()); err != nil {
 				return c, errors.New("custom certificate preflight failed")
 			}
 		}

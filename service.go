@@ -15,6 +15,13 @@ func makeService(cfg config, domains []string) *service {
 		domains = cfg.management.state.Domains
 	}
 	s := &service{management: cfg.management, customCertificate: cfg.customCertificate, ip: cfg.ip, ip6: cfg.ip6, aliases: slices.Clone(cfg.aliases), aliasCertCaches: map[string]*certificateCache{}, hash: cfg.activationHash, dohHash: cfg.dohHash, domain: cfg.domain, leaseTTL: cfg.leaseTTL, domains: append([]string(nil), domains...), directHosts: maps.Clone(cfg.directHosts), leases: make(map[netip.Addr]*lease), probes: make(map[string]probe), dnsSlots: make(chan struct{}, 64), proxySlots: make(chan struct{}, 128), devices: maps.Clone(cfg.devices), relayConns: make(map[netip.Addr]map[net.Conn]struct{}), upstreams: cfg.upstreams, cache: newDNSCache(cfg.cacheSize, cfg.cacheTTL), adminHash: cfg.adminHash, started: time.Now()}
+	s.dashboard = cfg.dashboard
+	s.dashboardPath = cfg.dashboardPath
+	s.dashboardJobs = cfg.dashboardJobs
+	s.dashboardArchives = cfg.dashboardArchives
+	s.installationHost = cfg.installationHost
+	s.certFile = cfg.certFile
+	s.keyFile = cfg.keyFile
 	for _, alias := range s.aliases {
 		s.aliasCertCaches[alias] = &certificateCache{}
 	}

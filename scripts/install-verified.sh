@@ -34,14 +34,15 @@ test "${#admin}" = 64
 case "$admin" in *[!a-f0-9]*) exit 1;; esac
 (set -C; printf 'PUBLIC_IP=%s\nPUBLIC_HOSTNAME=%s\nADMIN_SHA256=%s\nLEASE_TTL=6h\n' "$ip" "$host" "$admin" > .env)
 PUBLIC_IP="$ip" PUBLIC_HOSTNAME="$host" ADMIN_SHA256="$admin" MANAGED_STATE_PATH="$PWD/managed/state.json" MANAGEMENT_WRITE_ENABLED=true ./bin/smartdns-gateway-linux check-config
+PUBLIC_IP="$ip" PUBLIC_HOSTNAME="$host" ADMIN_SHA256="$admin" MANAGED_STATE_PATH="$PWD/managed/state.json" MANAGEMENT_WRITE_ENABLED=true ./bin/smartdns-gateway-linux dashboard-init "$PWD/dashboard"
 echo "Verified fresh managed setup prepared in $PWD. No devices or selected relay rules are enabled."
 echo "Read the private credentials.txt locally; configure the DNS-only A record and firewall before starting."
 if [ "$start" = true ]; then
  command -v docker >/dev/null
  test -z "$(docker ps -aq --filter label=com.docker.compose.project=smartdns-gateway)"
  if docker image inspect smartdns-gateway:local >/dev/null 2>&1;then echo "Existing gateway image: refusing to overwrite." >&2;exit 1;fi
- docker compose -p smartdns-gateway -f compose.yaml -f compose.management.yaml config --quiet
+ docker compose -p smartdns-gateway -f compose.yaml -f compose.management.yaml -f dashboard/compose.dashboard.yaml config --quiet
  docker build --network none -t smartdns-gateway:local .
- docker compose -p smartdns-gateway -f compose.yaml -f compose.management.yaml up -d --no-build
+ docker compose -p smartdns-gateway -f compose.yaml -f compose.management.yaml -f dashboard/compose.dashboard.yaml up -d --no-build
  echo "Fresh gateway started; verify public HTTPS, DoT and admin access before adding devices."
 fi

@@ -332,3 +332,17 @@ test('expanded device guides are searchable with verification and restore instru
  await expect(page.getByText('Carrier NAT and changing public IPs',{exact:false})).toBeVisible();
  await page.locator('#guide-search').fill('iPhone');await page.locator('input[name=platform][value=iphone]').check();await expect(page.getByText('It does not configure cellular DNS.',{exact:false})).toBeVisible();
 });
+
+test('dashboard gateway configuration is submitted and verified through real controls',async({page,request})=>{
+ await request.post('/__fixture/dashboard');await login(page);await page.locator('#nav-gateway').click();
+ await page.locator('#gateway-edit').click();await page.locator('#ctrl-cache').fill('512');await page.locator('#ctrl-lease').fill('3600');
+ await page.locator('#gateway-apply').click();await expect(page.locator('#gateway-edit-modal')).toBeHidden();await expect(page.locator('#gateway-controls')).toContainText('512');await expect(page.locator('#gateway-controls #gateway-controller-result')).toContainText('Verified');
+});
+test('dashboard backup settings, manual backup and routing restore are actionable',async({page,request})=>{
+ await request.post('/__fixture/dashboard');await login(page);await page.locator('#nav-operations').click();
+ await page.locator('#backup-settings').click();await page.locator('#schedule-hours').fill('12');await page.locator('#ops-confirm').click();await expect(page.locator('#operations-modal')).toBeHidden();
+ await page.locator('#backup-now').click();await page.locator('#ops-confirm').click();await expect(page.locator('#backup-rows')).toContainText('#1');
+ await page.locator('[data-backup-action=restore]').click();await page.locator('#ops-confirm').click();await expect(page.locator('#restore-candidate')).toBeVisible();
+ await page.locator('#restore-apply').click();await page.locator('#ops-confirm').click();await expect(page.locator('#operations-modal')).toBeHidden();await expect(page.getByText('Routing restored successfully; current client credentials preserved.',{exact:false})).toBeVisible();
+ await page.locator('#ops-cache-clear').click();await page.locator('#ops-confirm').click();await expect(page.getByText('Cache entries cleared: 3',{exact:false})).toBeVisible();
+});

@@ -53,7 +53,12 @@ func (s *service) gatewaySettingsAPI(w http.ResponseWriter, r *http.Request) {
 				return s.ip6.String()
 			}
 			return ""
-		}(), "certificate": summarizeCertificate(cert, s.domain, now), "mode": "operator", "managed": s.management != nil})
+		}(), "certificate": summarizeCertificate(cert, s.domain, now), "mode": func() string {
+			if s.dashboardReady() {
+				return "dashboard"
+			}
+			return "operator"
+		}(), "managed": s.management != nil})
 		return
 	}
 	if r.Method != http.MethodPost || r.URL.Path != "/api/admin/gateway/preview" {

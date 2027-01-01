@@ -49,6 +49,8 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case strings.HasPrefix(r.URL.Path, "/api/admin/dashboard/"):
+		s.dashboardAPI(w, r)
 	case r.URL.Path == "/api/admin/management/adblock/preview":
 		s.adblockPreview(w, r)
 	case r.URL.Path == "/api/admin/management/client-share":
@@ -73,6 +75,9 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 		s.onboardingQR(w)
 	case r.Method == "GET" && r.URL.Path == "/api/config":
 		config := map[string]any{"hostname": host, "primaryHostname": s.domain, "address": s.ip.String(), "leaseSeconds": int(s.leaseTTL.Seconds()), "adblockEnabled": s.adblock.Load().active()}
+		if s.dashboard != nil {
+			config["gatewayGeneration"] = s.dashboard.Generation
+		}
 		if s.ip6.IsValid() {
 			config["addressIPv6"] = s.ip6.String()
 		}

@@ -443,3 +443,87 @@ separately. Whole-host recovery defaults to filtering off until a list is
 installed and enabled. A current-state recovery candidate retains its
 settings. Older binaries cannot read newly written adblock settings/audit
 events; never replay an outdated access snapshot after newer client edits.
+
+## Dashboard controllers (0.19 preview)
+
+Managed installations can opt into actual gateway and recovery controls with
+two constrained containers using the same prebuilt lightweight binary.
+Neither has a Docker socket, shell execution endpoint, or host-root mount.
+The public resolver writes authenticated, revision-bound typed jobs into
+private directories; the gateway controller alone receives the private
+Caddy administration Unix socket. The separate backup controller has no
+network access and holds the independent recovery key. Only encrypted
+archive files are readable by the resolver. Caddy and the resolver both
+receive the staged certificate chain/key through a private, read-only mount.
+
+For a new installation, the verified installer prepares these directories and
+generates `dashboard/compose.dashboard.yaml`. For an existing managed
+installation, first back up the existing configuration and state, verify
+its recovery key, then initialize the private control directory using the
+reviewed matching binary, existing environment and managed-state path:
+
+```sh
+# Run from the installation directory, with the existing .env values loaded
+# through your trusted Compose/environment mechanism (do not print credentials).
+smartdns-gateway dashboard-init dashboard
+```
+
+For an existing recovery installation, provide both absolute host key and
+archive directories to dashboard-init instead of generating a new key. The
+initializer refuses an existing output directory and never starts services.
+Use the generated compose override with the original project:
+
+```sh
+docker compose -p smartdns-gateway -f compose.yaml -f compose.management.yaml \\
+  -f dashboard/compose.dashboard.yaml config --quiet
+docker compose -p smartdns-gateway -f compose.yaml -f compose.management.yaml \\
+  -f dashboard/compose.dashboard.yaml up -d --no-build
+```
+
+Stop the old independently configured backup worker first if migrating its
+archive directory; never run two writers. Preserve the existing Caddy volumes.
+Control directories must be root-private. Do not mount the Caddy socket into
+the resolver or expose it over TCP. The generated Caddyfile persists across
+restarts; the control worker creates validated typed configurations, not
+arbitrary Caddy directives from UI input.
+
+The administrator can edit hostname/aliases, assigned IPv4/IPv6, certificate
+mode and trusted PEM chain/key, lease duration, cache capacity and TTL, and
+explicit DoT/UDP upstream endpoints. New hostnames must have independently
+correct A/AAAA records and their addresses already configured on the server
+interface. The previous primary and original installation hostname are
+retained as aliases, which preserves existing activation URLs and the
+backup authentication identity. Changes to endpoint settings require valid
+certificates for all hosts. Uploading a custom PEM does not expose keys in
+API responses; invalid or untrusted certificates are rejected. The worker
+tests changed upstreams, renders and loads Caddy configuration through the
+private socket, verifies certificate issuance before committing, restarts
+the resolver and checks actual HTTPS and bootstrap UDP/TCP/DoT. On failure it
+restores the previous files and repeats verification. A separate durable
+transaction record guards interrupted changes. DNS/provider-level record
+creation, address allocation and firewall setup are intentionally not
+arbitrary remote commands in the dashboard. A resolver restart ends existing
+admin sessions; sign in again at the actual primary hostname.
+
+The operations panel includes cache clear, restart, fixed-source validated
+ad-block refresh, automatic backup enable and frequency/retention, manual
+encrypted snapshots, authenticated archive verification, encrypted download,
+import with the existing key, and explicit deletion of a selected archive
+while retaining at least one valid backup. Scheduling retention prunes only
+authenticated automatically scheduled archives. Restoring routing requires
+an authenticated preview bound to the current revision, a verified current
+safety snapshot and explicit confirmation. The resolver validates the
+historical routing against current protected gateway names and applies it
+atomically, keeping all current client credentials and access settings,
+gateway configuration and ad-block settings. Historical clients and
+revoked credentials are never restored. The independent recovery key is
+not exposed by the web panel; full host loss still requires the separate
+encrypted archive, key and installation configuration. The public blocklist
+and gateway control configuration are separate from the managed-state archive;
+keep trusted off-host configuration and certificate recovery material as needed.
+
+For subsequent image releases keep the dashboard compose override and
+private gateway/certificate, key, job and archive directories. Do not reset
+the active gateway file or replay an old managed state when newer access
+changes exist. Controllers expose only authenticated job status; no secret
+or PEM is included in summaries.
