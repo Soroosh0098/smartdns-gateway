@@ -131,3 +131,15 @@ stage is marked newer. Deploy through the existing trusted verification,
 staging and rollback procedure; the web process has no Docker socket or
 host-execution ability. A local operator with independently verified artifacts
 must perform the container switch. No automatic self-update is enabled.
+
+## Signed release-candidate channel
+
+A main commit marked `[publish-rc]` must have a matching
+`X.Y.Z-rc.N` binary version. The CI publisher refuses mismatched markers,
+stable versions and existing release tags. It runs the same exact inventory,
+provenance and OCI verification gates as development previews, then creates
+a GitHub prerelease with the exact `vX.Y.Z-rc.N` tag. The separately identified
+OCI digest and existing development archive filenames are intentional for
+compatibility with the trusted verifier. No stable release or mutable
+`latest` promotion is performed. Do not treat prerelease publication as
+independent certification.

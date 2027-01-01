@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.1 (candidate, not stable)
+
+- Explicit signed release-candidate publication gate, recommended verified managed-dashboard installation, bilingual release-readiness documentation and remaining independent review / physical device acceptance criteria. No stable tag or unrestricted update agent.
+
 ## 0.22.0-dev
 
 - Contextual bilingual setup checklist linked to actual gateway, client, diagnostics and recovery controls, distinguishing real connectivity and off-host validation from configured UI state.

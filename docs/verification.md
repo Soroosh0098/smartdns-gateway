@@ -35,3 +35,32 @@ time threshold. These are isolated fixtures, not a public load test or a claim
 about production client RTT. The admin reliability view shows the mean and
 coarse p95 bucket upper bound of completed in-process requests, plus cache
 ratio and upstream capacity pressure; no per-client or per-domain history.
+
+## 1.0 release candidate acceptance
+
+This candidate is intended for final testing, not a declaration of independent
+production certification. Release creation is explicitly commit-gated and
+requires all normal race, browser, native transport, dependency, packaging,
+exact predecessor rehearsal and attestation steps. The RC remains a GitHub
+prerelease; the release tag cannot be overwritten by the publisher. Existing
+`dev` archive filenames are retained for verifier compatibility. Verify the
+exact signed manifest/commit, never the filename or mutable image tag alone.
+
+Before treating the candidate as stable:
+
+- Verify authorized normal and encrypted DNS transports and anonymous negative
+  controls; exercise both IPv4 and IPv6 when the client network supports them.
+- Observe a representative 24-hour soak with expected DNS traffic, no service
+  or worker failure and a fresh authenticated scheduled backup.
+- Confirm an independently stored whole-host recovery bundle and separate
+  recoverable key; rehearse recovery on an isolated replacement installation.
+  Do not auto-authorize historical clients or infer fresh ACME/DNS readiness
+  from an offline-only configuration test.
+- Obtain representative actual mobile devices, IPv6-capable networks and
+  independent security review; record missing tests as unverified, not passed.
+- Review known limitations: shared NAT identity, destination services' own
+  availability and policies, unsupported UDP relay and ECH, no general public
+  resolver, no host execution from the dashboard, external DNS/ACME setup.
+
+This repository's tests and a maintainer's live deployment establish specific
+evidence, not independent review or guaranteed device compatibility.

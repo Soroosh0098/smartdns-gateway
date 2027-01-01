@@ -73,3 +73,12 @@ policy is changed by this roadmap.
 - Before stable: independent review and representative physical-device tests;
   verify independent disaster recovery and signed stable artifacts. No claim
   of independent certification on self-test alone. Phase 0.14 remains skipped.
+
+## 1.0 release candidate
+
+All agreed implementation increments through 0.22 are available in the
+candidate. Do not equate development release completion with independent
+certification. The remaining gates are a representative soak, real target
+devices and networks, independent security review and a deliberate stable
+release decision. There is no planned phase 0.14; optional multi-admin role
+and device-group expansion remains intentionally excluded.

@@ -173,7 +173,7 @@ jobs:
   publish-preview:
     name: Publish signed preview and multi-architecture OCI image
     needs: provenance
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-preview]')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (contains(github.event.head_commit.message, '[publish-preview]') || contains(github.event.head_commit.message, '[publish-rc]'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -199,6 +199,27 @@ jobs:
         with:
           name: smartdns-release-manifest
           path: bin
+      - name: Validate explicit release channel
+        id: channel
+        run: |
+          set -eu
+          version=$(sed -n 's/^const version = "\([0-9.]*-dev\|[0-9.]*-rc\.[0-9]*\)"$/\1/p' main.go)
+          message=$(git log -1 --format=%B)
+          short=$(printf '%s' "$GITHUB_SHA" | cut -c1-12)
+          case "$version" in
+            *-dev)
+              printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-dev$'
+              printf '%s' "$message" | grep -Fq '[publish-preview]'
+              if printf '%s' "$message" | grep -Fq '[publish-rc]'; then exit 1; fi
+              tag="v$version-$short"; kind="development preview";;
+            *-rc.*)
+              printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$'
+              printf '%s' "$message" | grep -Fq '[publish-rc]'
+              if printf '%s' "$message" | grep -Fq '[publish-preview]'; then exit 1; fi
+              tag="v$version"; kind="release candidate";;
+            *) exit 1;;
+          esac
+          printf 'tag=%s\nkind=%s\n' "$tag" "$kind" >> "$GITHUB_OUTPUT"
       - name: Verify the exact signed development inventory
         env:
           GH_TOKEN: ${{ github.token }}
@@ -248,7 +269,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           IMAGE_NAME: ${{ steps.image.outputs.name }}
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
-          SHORT: ${{ steps.image.outputs.short }}
+          RELEASE_TAG: ${{ steps.channel.outputs.tag }}
+          RELEASE_KIND: ${{ steps.channel.outputs.kind }}
         run: |
           set -eu
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null
@@ -259,11 +281,10 @@ jobs:
             sleep 5
           done
           test "$verified" = 1
-          version=$(sed -n 's/^const version = "\([0-9.]*-dev\)"$/\1/p' main.go)
-          test -n "$version"
-          tag="v$version-$SHORT"
+          tag="$RELEASE_TAG"
+          test -n "$tag"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "Release already exists; refusing overwrite"; exit 1; fi
-          printf 'Verified development preview for exact commit %s.\n\nOCI resolver: `%s@%s`.\n\nEight independently attested server/client archives, checksums and manifest. Experimental opt-in IPv6 and service aliases require deployment validation; not a stable 1.0 or mobile certification.\n' "$GITHUB_SHA" "$IMAGE_NAME" "$IMAGE_DIGEST" > /tmp/preview-notes.md
+          printf 'Verified %s for exact commit %s.\n\nOCI resolver: `%s@%s`.\n\nEight independently attested server/client archives, checksums and manifest. Experimental opt-in IPv6 and service aliases require deployment validation; not a stable 1.0 or mobile certification.\n' "$RELEASE_KIND" "$GITHUB_SHA" "$IMAGE_NAME" "$IMAGE_DIGEST" > /tmp/preview-notes.md
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "SmartDNS Gateway $tag" --notes-file /tmp/preview-notes.md bin/releases/*.tar.gz bin/releases/*.sha256 bin/client-releases/*.tar.gz bin/client-releases/*.sha256 bin/release-manifest.json bin/oci-image-digest.txt
       - name: Clear registry login after publishing
         if: always()

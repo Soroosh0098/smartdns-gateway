@@ -4,7 +4,7 @@
 
 [فارسی](README.fa.md) · [Third-party notices](NOTICE.md)
 
-A small self-hosted DNS gateway for private network access using Go and Caddy. Open-source development preview, not security-certified. See [security model](docs/security.md).
+A small self-hosted DNS gateway for private network access using Go and Caddy. Open-source release candidate, not independently security-certified. See [security model](docs/security.md).
 
 - DNS over UDP/TCP, TLS (DoT) and HTTPS (DoH)
 - Explicit, operator-controlled DNS policy, exact direct-host exceptions and optional selective TLS passthrough (no TLS interception).
@@ -18,7 +18,35 @@ A small self-hosted DNS gateway for private network access using Go and Caddy. O
 
 The badges report the latest push to `main` and link to the underlying GitHub Actions results. Full CI runs backend and browser regression tests, validates multi-architecture packages, and rehearses rollback. Go quality checks formatting, module integrity, static analysis (`go vet`), race tests and a minimum **65% aggregate Go statement coverage**; the workflow summary and artifact contain the measured percentage. Dependency security runs `govulncheck` and an npm production dependency audit that fails on high or critical findings. A passing badge is evidence of those checks, not a security certification or proof of defect-free code.
 
-## Quick start (Linux, public IPv4)
+## Recommended installation: managed dashboard
+
+The managed setup is the recommended new-install path. It generates an independent
+administrator code, a private empty client/routing configuration and the
+isolated gateway and backup controllers. Build and verify the externally
+compiled release first, or use the signed published server archive:
+
+1. Verify the archive's exact source commit and build attestation using the
+   [release verification and installation guide](docs/release-deployment.md).
+2. Prepare a dedicated Linux host and DNS-only A record. Optional AAAA is
+   supported only with an assigned global IPv6 address and provider DNS record.
+3. Run the verified installer as described in the guide, then keep the generated
+   private administrator credential and independent recovery key safe.
+4. Sign in at `https://YOUR_DNS_HOST/admin.html`. The Overview setup checklist
+   links to real Gateway, Clients, Diagnostics and Operations controls. Create
+   a client, select expiry/lease, and share its private activation/DoH details.
+5. Verify the real DNS path from an authorized device; download an encrypted
+   host recovery bundle and independently protect the key.
+
+The dashboard can manage gateway configuration, TLS certificates, routing,
+clients, ad-block exceptions, backup schedule, restoration previews, cache
+operations, session revocation and release discovery. To protect the host,
+it has no Docker socket or arbitrary shell access; verified host rollouts use
+the separate deployment procedure. Compact runtime binaries and static Next.js
+assets are built outside Docker. See [release readiness](docs/verification.md)
+for test scope and remaining external gates.
+
+## Optional legacy quick start (Linux, public IPv4)
+
 
 Requirements: Go toolchain matching go.mod for the external build (omit Go and skip step 3 when using a verified prebuilt archive), Docker with Compose, OpenSSL, public IPv4 assigned on the host, a hostname with an A record to that address. Use DNS-only rather than an HTTP CDN proxy. Ports TCP/UDP 53, TCP 80/443/853 must be available; restrict unrelated services. Never deploy with generic public recursion.
 
@@ -62,7 +90,7 @@ To revoke access:
 docker compose kill -s HUP resolver
 ```
 
-The resolver loads valid catalog changes without restarting and removes grants from removed/rotated devices immediately, closing active TLS relay connections when the source IP loses its last grant. Expiration closes such connections within the periodic 5-second sweep. One managed device roams to one current IPv4 at a time and may also have an explicitly approved static IPv4; multiple managed devices at a shared carrier IP may retain independent grants, but a shared IP is still not an authenticated individual device. Legacy shared credentials retain their old lease behavior.
+The resolver loads valid catalog changes without restarting and removes grants from removed/rotated devices immediately, closing active TLS relay connections when the source IP loses its last grant. Expiration closes such connections within the periodic 5-second sweep. One managed device roams to one current authorized IPv4 or IPv6 at a time and may also have an explicitly approved static IPv4; multiple managed devices at a shared carrier IP may retain independent grants, but a shared IP is still not an authenticated individual device. Legacy shared credentials retain their old lease behavior.
 
 ## Encrypted upstreams and cache
 
