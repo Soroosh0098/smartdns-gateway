@@ -68,7 +68,7 @@ test('unobserved probe never shows connected',async({page,request})=>{
 test('admin device lifecycle, one-time codes, policy stale draft and logout',async({page,request})=>{
  const errors=detectErrors(page);
  await login(page);
- await expect(page.locator('#version')).toHaveText('0.11.0-dev');
+ await expect(page.locator('#version')).toHaveText('0.12.0-dev');
  const session=await page.context().cookies();
  const cookie=session.find(x=>x.name==='__Host-smartdns-admin');
  expect(cookie).toBeTruthy();expect(cookie.httpOnly).toBe(true);expect(cookie.secure).toBe(true);expect(cookie.sameSite).toBe('Strict');expect(cookie.value).not.toBe(admin);
@@ -78,23 +78,23 @@ test('admin device lifecycle, one-time codes, policy stale draft and logout',asy
  await expect(page.getByText('HTTP rate limits',{exact:true})).toBeVisible();
  await page.locator('#nav-policies').click();
  await page.locator('#bulk-editor summary').first().click();
- await page.locator('#rule-value').fill('new.example.org');await page.locator('#rule-add').click();
+ await page.locator('#rule-open').click();await page.locator('#rule-value').fill('new.example.org');await page.locator('#rule-add').click();
  await expect(page.locator('#domainRules')).toHaveValue('example.org\nnew.example.org');
  await page.locator('#rule-search').fill('new.example.org');
  await page.getByRole('button',{name:'Remove from draft',exact:true}).click();
  await expect(page.locator('#domainRules')).toHaveValue('example.org');
  await page.locator('#rule-search').fill('');
  await page.locator('#nav-devices').click();
- await page.locator('#deviceId').fill('laptop');
+ await page.locator('#device-open').click();await page.locator('#deviceId').fill('laptop');
  await page.locator('#deviceSubmit').click();
  await expect(page.locator('#deviceRows')).toContainText('laptop');
  await expect(page.locator('#activationCode')).toHaveText('c'.repeat(64));
  await expect(page.locator('#dohCode')).toHaveText('d'.repeat(64));
  await page.locator('#clearCodes').click();await expect(page.locator('#codeBox')).toHaveCount(0);
- await page.locator('#deviceAction').selectOption('rotate');page.once('dialog',d=>d.accept());await page.locator('#deviceSubmit').click();
+ await page.locator('#device-open').click();await page.locator('#deviceAction').selectOption('rotate');page.once('dialog',d=>d.accept());await page.locator('#deviceSubmit').click();
  await expect(page.locator('#codeBox')).toBeVisible();
  await expect(page.locator('#deviceSubmit')).toBeEnabled();
- await page.locator('#deviceAction').selectOption('revoke');page.once('dialog',d=>d.accept());await page.locator('#deviceSubmit').click();
+ await page.locator('#device-open').click();await page.locator('#deviceAction').selectOption('revoke');page.once('dialog',d=>d.accept());await page.locator('#deviceSubmit').click();
  await expect(page.locator('#deviceRows')).not.toContainText('laptop');await expect(page.locator('#codeBox')).toHaveCount(0);
  await page.locator('#nav-policies').click();
  await page.locator('#domainRules').fill('draft.example.org');
@@ -121,7 +121,7 @@ test('admin device lifecycle, one-time codes, policy stale draft and logout',asy
 test('read-only managed and legacy administration preserve status',async({page,request})=>{
  await request.post('/__fixture/read-only');
  await page.goto('/admin');await expect(page).toHaveURL(/\/admin\.html$/);await login(page);
- await expect(page.locator('#deviceSubmit')).toBeDisabled();await expect(page.locator('#policySubmit')).toBeDisabled();
+ await expect(page.locator('#device-open')).toBeDisabled();await expect(page.locator('#policySubmit')).toBeDisabled();
  await page.locator('#logout').click();await request.post('/__fixture/legacy');await login(page);
  await expect(page.locator('#dashboard')).toBeVisible();await expect(page.locator('#management')).toHaveCount(0);
  await page.locator('#nav-devices').click();await expect(page.locator('#operatorHint')).toBeVisible();
@@ -173,7 +173,7 @@ test('advanced explicit policies preview draft vs saved and load revision histor
  const errors=detectErrors(page);
  await login(page);
  await page.locator('#nav-policies').click();
- async function add(type,value){await page.locator('#rule-type').selectOption(type);await page.locator('#rule-value').fill(value);await page.locator('#rule-add').click();}
+ async function add(type,value){await page.locator('#rule-open').click();await page.locator('#rule-type').selectOption(type);await page.locator('#rule-value').fill(value);await page.locator('#rule-add').click();}
  async function preview(host){await page.locator('#preview-host').fill(host);await page.locator('#preview-submit').click();await expect(page.locator('#preview-result')).toBeVisible();}
  await add('relayHosts','selected.example.com');
  await add('relayHosts','selected.example.ir');
@@ -192,7 +192,7 @@ test('advanced explicit policies preview draft vs saved and load revision histor
  await preview('selected.example.com');
  await expect(page.locator('#decision-current')).toHaveText('Selected TLS relay');
  await page.locator('#history-revision').selectOption('1');await page.locator('#history-load').click();
- await expect(page.getByText('Prior rules loaded as a draft. Preview and save explicitly to apply.')).toBeVisible();
+ await expect(page.getByText('Prior rules loaded as a draft. Preview and save explicitly to apply.').first()).toBeVisible();
  await preview('selected.example.com');
  await expect(page.locator('#decision-current')).toHaveText('Selected TLS relay');
  await expect(page.locator('#decision-draft')).toHaveText('Direct DNS');
@@ -214,7 +214,7 @@ test('focused sections, gateway preview, responsive navigation and preserved pol
  await page.locator('#nav-policies').click();
  await expect(page.locator('#policyForm')).toBeVisible();
  await expect(page.locator('#domainRules')).toBeHidden();
- await page.locator('#rule-value').fill('draft.example.net');await page.locator('#rule-add').click();
+ await page.locator('#rule-open').click();await page.locator('#rule-value').fill('draft.example.net');await page.locator('#rule-add').click();
  await page.locator('#nav-gateway').click();
  await expect(page.getByText('dns.example.net',{exact:true})).toBeVisible();
  await expect(page.getByText('Test CA',{exact:true})).toBeVisible();
@@ -242,4 +242,39 @@ test('operations separates runtime estimates and offline recovery without exposi
  await expect(page.getByText('Recovery never enables an old revoked credential.',{exact:false})).toBeVisible();
  await expect(page.locator('#policyForm')).toBeHidden();
  await page.locator('#nav-diagnostics').click();await expect(page.locator('#diagnostics-metrics')).toBeVisible();
+});
+
+test('client onboarding QR, platform radios and read-only device status',async({page,request})=>{
+ await page.goto('/');
+ await expect(page.getByAltText('QR code for the public gateway portal')).toBeVisible();
+ await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href','/api/favicon.svg');
+ await page.getByRole('radio',{name:'Windows',exact:false}).check();
+ await expect(page.getByText('Use the active adapter.',{exact:false})).toBeVisible();
+ await page.getByRole('radio',{name:'Check access only'}).check();
+ await page.locator('#code').fill(activation);
+ await page.getByRole('button',{name:'Check access only',exact:true}).click();
+ await expect(page.locator('#client-profile')).toContainText('Example phone');
+ await expect(page.locator('#client-profile')).toContainText('Inactive here');
+ expect((await (await request.get('/api/access')).json()).active).toBe(false);
+ await expect(page.locator('#code')).toHaveValue('');
+});
+
+test('native modals, searchable device table and multiselect policy filter',async({page},testInfo)=>{
+ await page.setViewportSize({width:1440,height:1000});
+ await page.goto('/admin.html');await expect(page.locator('#signin')).toBeVisible();
+ await page.screenshot({path:testInfo.outputPath('login-preview.png'),fullPage:true,animations:'disabled'});
+ await login(page);await page.locator('#nav-devices').click();
+ await page.locator('#device-search').fill('nonexistent');await expect(page.locator('#deviceRows')).toContainText('No matching devices');
+ await page.locator('#device-search').fill('');
+ await page.locator('#device-open').click();await expect(page.locator('#device-modal')).toBeVisible();
+ await page.keyboard.press('Escape');await expect(page.locator('#device-modal')).toBeHidden();
+ await page.locator('#nav-policies').click();await page.locator('#rule-open').click();await expect(page.locator('#rule-modal')).toBeVisible();
+ await page.locator('#rule-type').selectOption('denyHosts');await page.locator('#rule-value').fill('blocked.example.net');await page.locator('#rule-add').click();
+ await expect(page.locator('#rule-modal')).toBeHidden();
+ await page.locator('#rule-filter summary').click();await page.locator('#rule-filter input').first().check();
+ await expect(page.getByRole('cell',{name:'blocked.example.net'})).toBeHidden();
+ await page.locator('#rule-filter input').last().check();
+ await page.locator('#rule-filter summary').click();
+ await page.screenshot({path:testInfo.outputPath('policy-preview.png'),fullPage:true,animations:'disabled'});
+ await page.getByRole('button',{name:'Change theme'}).click();await expect(page.locator('html')).toHaveAttribute('data-theme','light');
 });

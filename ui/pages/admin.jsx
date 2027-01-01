@@ -1,7 +1,7 @@
 import Head from 'next/head';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/gateway';
-import { CopyButton, Header, useLanguage } from '../lib/components';
+import { CopyButton, Header, useLanguage, GatewayMark, Modal, MultiSelect, Toast, Tutorial } from '../lib/components';
 import { adminTranslations } from '../lib/translations';
 import { GatewaySettings } from '../lib/gateway-settings';
 import { Operations } from '../lib/operations';
@@ -33,11 +33,12 @@ function Metrics({ status, language, t, diagnostics=false }) {
   const visible=metrics.filter(([k])=>diagnostics?!overviewKeys.includes(k):overviewKeys.includes(k));
   return <section className="metrics" id={diagnostics?'diagnostics-metrics':'metrics'} aria-label={t.status}>{visible.map(([k,v])=><article className="panel metric" key={k}><span className="metric-label">{t[k]}</span><strong className="metric-value" dir="ltr">{v}</strong></article>)}</section>;
 }
-function Devices({ status, managed, language, t, onSelect, writeDisabled }) {
+function Devices({ status, managed, language, t, onSelect, writeDisabled, search, onSearch }) {
+  const filtered=status.devices.filter(d=>[d.id,d.label||''].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
   const num = n => new Intl.NumberFormat(language).format(n);
   const duration = seconds => { const h=Math.floor(seconds/3600),m=Math.floor((seconds%3600)/60);return language==='fa'?num(h)+' ساعت '+num(m)+' دقیقه':num(h)+'h '+num(m)+'m'; };
   return <section className="panel"><div className="section-heading"><div><h2>{t.devices}</h2><p id="deviceMode" className="muted">{t[status.deviceMode?'managed':'legacy']}</p></div><span className="badge">{num(status.devices.length)}</span></div>
-    <div className="table-wrap"><table><thead><tr><th scope="col">{t.device}</th><th scope="col">{t.status}</th><th scope="col">{t.expires}</th>{managed&&<th scope="col">{t.actions}</th>}</tr></thead><tbody id="deviceRows">{status.devices.length ? status.devices.map(d=><tr key={d.id}><td><span dir="ltr">{d.id}</span>{d.label&&<div className="muted">{d.label}</div>}</td><td><span className={'device-status '+(d.active?'active':'')}>{t[d.disabled?'disabled':d.active?'active':'inactive']}</span>{d.staticActive&&<span className="badge">{t.staticAccess}</span>}{d.roamingActive&&<span className="badge">{t.roamingAccess}</span>}</td><td>{d.permanent?t.permanent:d.active?duration(d.expiresIn):'—'}</td>{managed&&<td><button className="button secondary" type="button" disabled={writeDisabled} onClick={()=>onSelect(d.id)}>{t.selectDevice}</button></td>}</tr>):<tr><td colSpan={managed?4:3}>{t.none}</td></tr>}</tbody></table></div>
+    <label htmlFor="device-search">{t.searchDevices}</label><input id="device-search" className="table-search" value={search} onChange={e=>onSearch(e.target.value)} placeholder={t.searchDevices}/><div className="table-wrap"><table><thead><tr><th scope="col">{t.device}</th><th scope="col">{t.status}</th><th scope="col">{t.expires}</th>{managed&&<th scope="col">{t.actions}</th>}</tr></thead><tbody id="deviceRows">{filtered.length ? filtered.map(d=><tr key={d.id}><td><span dir="ltr">{d.id}</span>{d.label&&<div className="muted">{d.label}</div>}</td><td><span className={'device-status '+(d.active?'active':'')}>{t[d.disabled?'disabled':d.active?'active':'inactive']}</span>{d.staticActive&&<span className="badge">{t.staticAccess}</span>}{d.roamingActive&&<span className="badge">{t.roamingAccess}</span>}</td><td>{d.permanent?t.permanent:d.active?duration(d.expiresIn):'—'}</td>{managed&&<td><button className="button secondary" type="button" disabled={writeDisabled} onClick={()=>onSelect(d.id)}>{t.selectDevice}</button></td>}</tr>):<tr><td colSpan={managed?4:3}>{search?t.noMatches:t.none}</td></tr>}</tbody></table></div>
     {!managed && <p className="muted" id="operatorHint">{t.operator}</p>}
   </section>;
 }
@@ -45,6 +46,7 @@ export default function Admin() {
   const [language,toggle] = useLanguage();
   const t = adminTranslations[language];
   const [section,setSection]=useState('overview');
+  const [deviceModal,setDeviceModal]=useState(false),[ruleModal,setRuleModal]=useState(false),[deviceSearch,setDeviceSearch]=useState(''),[accessSearch,setAccessSearch]=useState(''),[showSecret,setShowSecret]=useState(false);
   const sectionsReady=useRef(false);
   const [status,setStatus] = useState(null), [managed,setManaged] = useState(null);
   const [previousStatus,setPreviousStatus]=useState(null);const lastStatus=useRef(null);
@@ -57,12 +59,12 @@ export default function Admin() {
   const [logoutPending,setLogoutPending]=useState(false);
   const [accessDraft,setAccessDraft]=useState(emptyAccess);
   const [ruleType,setRuleType]=useState('domains'),[ruleValue,setRuleValue]=useState(''),[ruleSearch,setRuleSearch]=useState(''),[ruleFeedback,setRuleFeedback]=useState('');
-  const [ruleFilter,setRuleFilter]=useState('all'),[rulePage,setRulePage]=useState(0);
+  const [ruleFilter,setRuleFilter]=useState([]),[rulePage,setRulePage]=useState(0);
   const [previewHost,setPreviewHost]=useState(''),[preview,setPreview]=useState(null),[previewMessage,setPreviewMessage]=useState(''),[historyRevision,setHistoryRevision]=useState('');
   useEffect(()=>{setPreview(null);setPreviewMessage('');},[managed?.revision,draft.revision,draft.domains,draft.directHosts,draft.relayHosts,draft.directSuffixes,draft.denyHosts,draft.denySuffixes,previewHost]);
   const clearPrivate = useCallback(() => {
     operation.current?.abort(); operation.current = null;
-    sectionsReady.current=false;setSection('overview');lastStatus.current=null;setPreviousStatus(null);setRuleFilter('all');setRulePage(0);setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setBusy(false); setConflicted(false);
+    sectionsReady.current=false;setSection('overview');lastStatus.current=null;setPreviousStatus(null);setRuleFilter([]);setRulePage(0);setDeviceModal(false);setRuleModal(false);setDeviceSearch('');setAccessSearch('');setShowSecret(false);setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setBusy(false); setConflicted(false);
     setDeviceId(''); setDeviceAction('add'); setMessage(''); setManageMessage(''); setUpdated(null);setRuleType('domains');setRuleValue('');setRuleSearch('');setRuleFeedback('');setAccessDraft({...emptyAccess});setPreviewHost('');setPreview(null);setPreviewMessage('');setHistoryRevision('');
   }, []);
   // Refreshes and navigation use the opaque cookie; only sensitive one-time
@@ -111,7 +113,7 @@ export default function Admin() {
   }
   async function login(event) {
     event.preventDefault();
-    const input=event.currentTarget.elements.secret; const code=input.value.trim();input.value='';
+    const input=event.currentTarget.elements.secret; const code=input.value.trim();input.value='';setShowSecret(false);
     if(!/^[a-f0-9]{64}$/.test(code)){setMessage('bad');return;}
     const ctrl=begin();if(!ctrl)return;
     setMessage('');
@@ -137,7 +139,7 @@ export default function Admin() {
         if(!/^[a-f0-9]{64}$/.test(data.codes.activation)||!/^[a-f0-9]{64}$/.test(data.codes.doh))throw Error('codes');
         setCodes(data.codes);
       }
-      setManageMessage('saved');
+      setManageMessage('saved');if(path==='/device')setDeviceModal(false);
       await snapshot(ctrl,{resetDraft:path==='/policy',resetAccess:path==='/device'&&payload.id===accessDraft.id});
     }catch(error){
       if(current(ctrl)){
@@ -169,7 +171,7 @@ export default function Admin() {
     modify('/device','POST',{revision:accessDraft.revision,action:'access',id:accessDraft.id,access:{label:accessDraft.label,disabled:!!accessDraft.disabled,leaseSeconds:lease,staticIp:ip,staticUntil:until}});
   }
   const allRules=ruleKeys.flatMap(kind=>[...new Set(splitRules(draft[kind]||''))].map(value=>({kind,value})));
-  const filteredRules=allRules.filter(r=>(ruleFilter==='all'||r.kind===ruleFilter)&&r.value.toLowerCase().includes(ruleSearch.trim().toLowerCase()));
+  const filteredRules=allRules.filter(r=>(!ruleFilter.length||ruleFilter.includes(r.kind))&&r.value.toLowerCase().includes(ruleSearch.trim().toLowerCase()));
   const pageSize=20, pageIndex=Math.min(rulePage,Math.max(0,Math.ceil(filteredRules.length/pageSize)-1));
   function addRule(event){
     event.preventDefault();if(!canSave)return;
@@ -178,7 +180,7 @@ export default function Admin() {
     if(!value||value.length>253||!value.split('.').every(x=>x.length<=63&&/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(x))){setRuleFeedback('ruleInvalid');return;}
     if(splitRules(draft[ruleType]).some(x=>x.toLowerCase()===value)){setRuleFeedback('ruleDuplicate');return;}
     setDraft(old=>({...old,[ruleType]:[...splitRules(old[ruleType]),value].join('\n'),dirty:true}));
-    setRuleFeedback('ruleDraft');setRuleValue('');
+    setRuleFeedback('ruleDraft');setRuleValue('');setRuleModal(false);
   }
   function removeRule(kind,value){
     if(!canSave)return;
@@ -212,31 +214,31 @@ export default function Admin() {
   function winningRule(d){return t['winner_'+d.ruleType]||d.ruleType;}
   const num=n=>new Intl.NumberFormat(language).format(n);
   const navSections=[['overview','01'],['devices','02'],...(managed?[['policies','03']]:[]),['gateway','04'],['diagnostics','05'],['operations','06'],...(managed?[['audit','07']]:[])];
-  const navigate=id=>{setSection(id);window.history.replaceState(null,'','#'+id);};
+  const navigate=id=>{setDeviceModal(false);setRuleModal(false);setSection(id);window.history.replaceState(null,'','#'+id);};
   return <><Head><title>SmartDNS Gateway | Administration</title><meta name="description" content="Private resolver administration."/></Head>
     <main className="shell admin">
       <Header title={t.title} subtitle={t.subtitle} link="/" linkLabel={t.portal} language={language} toggle={toggle}/>
-      {!status?<section id="signin" className="panel login-panel"><span className="badge">{t.security}</span><h2>{t.signIn}</h2><p className="muted">{t.signInDetail}</p>
-        <form id="login" onSubmit={login}><label htmlFor="secret">{t.code}</label><div className="row"><input id="secret" name="secret" type="password" maxLength={64} autoComplete="off" spellCheck={false} required dir="ltr"/><button className="button" disabled={busy}>{busy?t.busy:t.connect}</button></div></form><p id="message" role="status" className="muted">{message&&t[message]}</p>{logoutPending&&<button type="button" className="button secondary" onClick={logout} disabled={busy}>{t.retryLogout}</button>}
-      </section>:<div id="dashboard">
+      {!status?<div className="login-layout" id="signin"><section className="login-brand"><GatewayMark className="login-mark"/><p className="eyebrow">{t.loginKicker}</p><h2>{t.loginHeadline}</h2><p>{t.loginIntro}</p><ul>{t.loginBenefits.map((item,i)=><li key={i}><span aria-hidden="true">✓</span>{item}</li>)}</ul><div className="login-art" aria-hidden="true"><span>DNS</span><span>TLS</span><span>EDGE</span></div></section><section className="panel login-panel"><span className="badge">{t.security}</span><h2>{t.signIn}</h2><p className="muted">{t.signInDetail}</p>
+        <form id="login" onSubmit={login}><label htmlFor="secret">{t.code}</label><div className="password-field"><input id="secret" name="secret" type={showSecret?'text':'password'} maxLength={64} autoComplete="off" spellCheck={false} required dir="ltr"/><button type="button" className="icon-button" aria-label={showSecret?t.hide:t.show} onClick={()=>setShowSecret(x=>!x)}>{showSecret?t.hide:t.show}</button></div><button className="button full-button" disabled={busy}>{busy?t.busy:t.connect}</button></form><p id="message" role="status" className="muted">{message&&t[message]}</p>{logoutPending&&<button type="button" className="button secondary" onClick={logout} disabled={busy}>{t.retryLogout}</button>}<Tutorial title={t.loginHelp} steps={t.loginSteps}/>
+      </section></div>:<div id="dashboard">
         <section className="toolbar"><div className="actions"><span id="version" className="badge" dir="ltr">{status.version}</span><span id="state" className="muted" role="status">{t.updated} {updated&&new Intl.DateTimeFormat(language,{timeStyle:'short'}).format(updated)}</span></div><div className="actions"><button id="refresh" type="button" className="button secondary" disabled={busy} onClick={refresh}>{busy?t.busy:t.refresh}</button><button id="logout" type="button" className="button secondary" onClick={logout}>{t.logout}</button></div></section>
         <div className="admin-layout">
           <aside className="admin-sidebar"><p className="eyebrow">{t.workspace}</p><nav aria-label={t.workspace} className="section-nav">{navSections.map(([id,n])=><button type="button" className={'section-link '+(section===id?'selected':'')} key={id} id={'nav-'+id} aria-current={section===id?'page':undefined} onClick={()=>navigate(id)}><span className="nav-number" aria-hidden="true">{n}</span><span>{t['nav_'+id]}{id==='policies'&&draft.dirty&&<span className="nav-dot" aria-label={t.unsaved}>●</span>}</span></button>)}</nav><div className="sidebar-info"><span className="eyebrow">{t.security}</span><p>{t.sidebarDetail}</p></div></aside>
-          <div className="admin-content"><div className="page-intro"><p className="eyebrow">{t.workspace} / {t['nav_'+section]}</p><h2>{t['nav_'+section]}</h2><p>{t['desc_'+section]}</p></div>
+          <div className="admin-content"><div className="page-intro"><p className="eyebrow">{t.workspace} / {t['nav_'+section]}</p><h2>{t['nav_'+section]}</h2><p>{t['desc_'+section]}</p></div><Tutorial title={t.sectionGuide} steps={t.sectionGuides[section]||t.sectionGuides.overview}/>
           {section==='overview'&&<><Metrics status={status} t={t} language={language}/><section className="panel overview-summary"><h3>{t.quickActions}</h3><div className="quick-grid">{navSections.filter(([id])=>id!=='overview').map(([id])=><button type="button" className="quick-link" key={id} onClick={()=>{navigate(id);requestAnimationFrame(()=>document.getElementById('nav-'+id)?.focus());}}><strong>{t['nav_'+id]}</strong><span>{t['desc_'+id]}</span><span aria-hidden="true" className="quick-arrow">→</span></button>)}</div></section></>}
           {section==='diagnostics'&&<><Metrics status={status} t={t} language={language} diagnostics/><section className="panel"><h3>{t.diagnosticsNoteTitle}</h3><p className="muted">{t.diagnosticsNote}</p></section></>}
           {section==='operations'&&<Operations status={status} previous={previousStatus} t={t} language={language} managed={managed}/>}
           {section==='gateway'&&<GatewaySettings t={t} language={language} managed={managed} updated={updated} onUnauthorized={()=>{clearPrivate();setMessage('sessionExpired');}}/>}
-        <div hidden={section!=='devices'}><Devices status={status} managed={managed} t={t} language={language} writeDisabled={writeDisabled} onSelect={id=>{setDeviceId(id);setDeviceAction('rotate');selectAccess(id);document.getElementById('access-device')?.focus();}}/></div>
+        <div hidden={section!=='devices'}><Devices status={status} managed={managed} t={t} language={language} writeDisabled={writeDisabled} search={deviceSearch} onSearch={setDeviceSearch} onSelect={id=>{setDeviceId(id);setDeviceAction('rotate');selectAccess(id);document.getElementById('access-device')?.focus();}}/></div>
         {managed&&<section className="management" id="management" hidden={!["devices","policies","audit"].includes(section)}>
           <div className="panel management-meta">
           <div className="section-heading"><div><p className="eyebrow">{t.revision} {num(managed.revision)}</p><h2>{t.manageTitle}</h2></div><span id="managedMode" className="badge">{t[managed.writeEnabled?'writeMode':'readOnly']}</span></div>
           <p id="manageMessage" role="status" className="muted">{manageMessage&&t[manageMessage]}{stale&&<span className="warn"> {t.stale}</span>}</p></div>
-          <div hidden={section!=='devices'}><section className="panel"><h3>{t.credentialsTitle}</h3><p className="muted">{t.credentialsDetail}</p>
-          <form id="deviceForm" onSubmit={e=>{e.preventDefault();if(writeDisabled)return;if(deviceAction!=='add'&&!window.confirm(t.confirmRevoke))return;modify('/device','POST',{revision:managed.revision,action:deviceAction,id:deviceId.trim()});}}>
+          <div hidden={section!=='devices'}><section className="panel"><div className="section-heading"><div><h3>{t.credentialsTitle}</h3><p className="muted">{t.credentialsDetail}</p></div><button type="button" id="device-open" className="button" disabled={writeDisabled} onClick={()=>setDeviceModal(true)}>{t.manageCredentials}</button></div>
+          <Modal id="device-modal" open={deviceModal} title={t.manageCredentials} description={t.credentialsDetail} onClose={()=>setDeviceModal(false)} closeLabel={t.close} busy={busy}><form id="deviceForm" onSubmit={e=>{e.preventDefault();if(writeDisabled)return;if(deviceAction!=='add'&&!window.confirm(t.confirmRevoke))return;modify('/device','POST',{revision:managed.revision,action:deviceAction,id:deviceId.trim()});}}>
             <label htmlFor="deviceId">{t.idLabel}</label><div className="row"><input id="deviceId" value={deviceId} onChange={e=>setDeviceId(e.target.value)} maxLength={32} pattern="[a-z0-9](?:[a-z0-9_]|-){0,31}" required autoComplete="off" spellCheck={false} disabled={writeDisabled} dir="ltr"/>
               <select id="deviceAction" aria-label={t.device} value={deviceAction} onChange={e=>setDeviceAction(e.target.value)} disabled={writeDisabled}>{['add','rotate','revoke'].map(action=><option key={action} value={action}>{t[action]}</option>)}</select><button id="deviceSubmit" className="button" disabled={writeDisabled}>{t.apply}</button></div>
-          </form>
+          </form></Modal>
           {codes&&<div id="codeBox" className="one-time"><h3>{t.oneTime}</h3>
             {[['activation',t.activationLabel,'activationCode'],['doh',t.dohLabel,'dohCode']].map(([key,label,id])=><div key={key}><div className="section-heading"><p>{label}</p><CopyButton value={codes[key]} label={t.copy} copied={t.copied} failed={t.copyFailed}/></div><pre id={id} dir="ltr">{codes[key]}</pre></div>)}
             <button type="button" className="button secondary" id="clearCodes" onClick={()=>setCodes(null)}>{t.clear}</button>
@@ -245,8 +247,8 @@ export default function Admin() {
             <h3 id="access-heading">{t.deviceAccess}</h3>
             <p className="muted">{managed.roamingPersistent?t.persistentOn:t.persistentOff}</p>{status.roamingLastCheckpoint&&<p className="muted">{t.lastCheckpoint}: {new Date(status.roamingLastCheckpoint).toLocaleString(language)}</p>}
             {Array.isArray(managed.access)?<form id="access-form" onSubmit={saveAccess}>
-              <label htmlFor="access-device">{t.selectDevice}</label>
-              <select id="access-device" value={accessDraft.id} onChange={e=>selectAccess(e.target.value)} disabled={busy}><option value="">{t.selectDevice}</option>{managed.devices.map(id=><option key={id} value={id}>{id}</option>)}</select>
+              <label htmlFor="access-search">{t.searchDevices}</label><input id="access-search" value={accessSearch} onChange={e=>setAccessSearch(e.target.value)} placeholder={t.searchDevices}/><label htmlFor="access-device">{t.selectDevice}</label>
+              <select id="access-device" value={accessDraft.id} onChange={e=>selectAccess(e.target.value)} disabled={busy}><option value="">{t.selectDevice}</option>{managed.devices.filter(id=>id===accessDraft.id||id.toLowerCase().includes(accessSearch.trim().toLowerCase())).map(id=><option key={id} value={id}>{id}</option>)}</select>
               {accessDraft.id&&<>
                 <label htmlFor="access-label">{t.deviceLabel}</label><input id="access-label" value={accessDraft.label} maxLength={96} onChange={e=>editAccess('label',e.target.value)} disabled={writeDisabled||accessStale}/>
                 <label className="check-label"><input id="access-disabled" type="checkbox" checked={accessDraft.disabled} onChange={e=>editAccess('disabled',e.target.checked)} disabled={writeDisabled||accessStale}/>{t.disableDevice}</label>
@@ -261,10 +263,10 @@ export default function Admin() {
           </section>
           </div><div hidden={section!=='policies'}>
           <section aria-labelledby="rules-heading" className="panel rule-editor">
-            <h3 id="rules-heading">{t.policyEditor}</h3><p className="muted">{t.ruleEditorDetail}</p>
-            <form onSubmit={addRule}><label htmlFor="rule-value">{t.ruleDomain}</label><div className="row"><input id="rule-value" value={ruleValue} onChange={e=>setRuleValue(e.target.value)} dir="ltr" maxLength={253} spellCheck={false} disabled={!canSave} required/><select aria-label={t.ruleAction} id="rule-type" value={ruleType} onChange={e=>setRuleType(e.target.value)} disabled={!canSave}>{Object.entries(ruleKinds).map(([key,label])=><option key={key} value={key}>{t[label]}</option>)}</select><button id="rule-add" className="button secondary" disabled={!canSave}>{t.addRule}</button></div></form>
+            <div className="section-heading"><div><h3 id="rules-heading">{t.policyEditor}</h3><p className="muted">{t.ruleEditorDetail}</p></div><button id="rule-open" type="button" className="button" disabled={!canSave} onClick={()=>setRuleModal(true)}>{t.addRule}</button></div>
+            <Modal id="rule-modal" open={ruleModal} title={t.addRule} description={t.ruleEditorDetail} onClose={()=>setRuleModal(false)} closeLabel={t.close}><form onSubmit={addRule}><label htmlFor="rule-value">{t.ruleDomain}</label><div className="row"><input id="rule-value" value={ruleValue} onChange={e=>setRuleValue(e.target.value)} dir="ltr" maxLength={253} spellCheck={false} disabled={!canSave} required/><select aria-label={t.ruleAction} id="rule-type" value={ruleType} onChange={e=>setRuleType(e.target.value)} disabled={!canSave}>{Object.entries(ruleKinds).map(([key,label])=><option key={key} value={key}>{t[label]}</option>)}</select><button id="rule-add" className="button secondary" disabled={!canSave}>{t.addRule}</button></div><p role="status" className="warn">{['ruleInvalid','ruleDuplicate'].includes(ruleFeedback)&&t[ruleFeedback]}</p></form></Modal>
             <p className="muted" role="status">{ruleFeedback&&t[ruleFeedback]}</p>
-            <div className="filter-grid"><div><label htmlFor="rule-search">{t.searchRules}</label><input id="rule-search" value={ruleSearch} onChange={e=>{setRuleSearch(e.target.value);setRulePage(0);}} dir="ltr"/></div><div><label htmlFor="rule-filter">{t.ruleAction}</label><select id="rule-filter" value={ruleFilter} onChange={e=>{setRuleFilter(e.target.value);setRulePage(0);}}><option value="all">{t.allTypes}</option>{Object.entries(ruleKinds).map(([key,label])=><option key={key} value={key}>{t[label]}</option>)}</select></div></div>
+            <div className="filter-grid"><div><label htmlFor="rule-search">{t.searchRules}</label><input id="rule-search" value={ruleSearch} onChange={e=>{setRuleSearch(e.target.value);setRulePage(0);}} dir="ltr"/></div><div><label>{t.ruleAction}</label><MultiSelect id="rule-filter" label={t.ruleAction} values={ruleFilter} onChange={values=>{setRuleFilter(values);setRulePage(0);}} options={Object.entries(ruleKinds).map(([key,label])=>[key,t[label]])} allLabel={t.allTypes} selectedLabel={t.selectedTypes}/></div></div>
             <p className="muted">{filteredRules.length?num(pageIndex*pageSize+1)+'–'+num(Math.min(filteredRules.length,(pageIndex+1)*pageSize)):'0'} / {num(filteredRules.length)}</p>
             <div className="table-wrap"><table><thead><tr><th scope="col">{t.ruleDomain}</th><th scope="col">{t.ruleAction}</th><th scope="col">{t.actions}</th></tr></thead><tbody>{filteredRules.slice(pageIndex*pageSize,(pageIndex+1)*pageSize).map(r=><tr key={r.kind+':'+r.value}><td dir="ltr">{r.value}</td><td>{t[ruleKinds[r.kind]]}</td><td><button type="button" className="button secondary" disabled={!canSave} onClick={()=>removeRule(r.kind,r.value)}>{t.removeRule}</button></td></tr>)}</tbody></table></div><div className="pagination"><button type="button" className="button secondary small-button" disabled={pageIndex===0} onClick={()=>setRulePage(pageIndex-1)}>{t.previous}</button><button type="button" className="button secondary small-button" disabled={(pageIndex+1)*pageSize>=filteredRules.length} onClick={()=>setRulePage(pageIndex+1)}>{t.next}</button></div>
           </section>
@@ -288,6 +290,7 @@ export default function Admin() {
         </section>}
         </div></div>
       </div>}
+      <Toast text={manageMessage?t[manageMessage]:message?t[message]:ruleFeedback?t[ruleFeedback]:''} kind={manageMessage==='saved'||ruleFeedback==='ruleDraft'?'success':manageMessage||message?'error':'info'} dismiss={t.close}/>
       <footer>{t.privacy} · <a href="/">{t.back}</a></footer>
     </main></>;
 }

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased (0.11.0 development)
+## Unreleased (0.12.0 development)
+
+- Rich responsive client and administrator workspace, original gateway mark and local favicon, theme control, modal forms, searchable and multiselect controls, scoped feedback and contextual tutorials.
+- Device-scoped read-only access checks, public-URL-only onboarding QR, carefully scoped platform setup guides and explicit renew action. No code in URLs or browser storage.
+
+## 0.11.0 development
 
 - Operations workspace: aggregate runtime estimates, sample rates and recovery instructions.
 - Authenticated encrypted managed-state backups with exclusive private key files, tamper detection and a fail-closed recovery candidate preserving latest access restrictions.

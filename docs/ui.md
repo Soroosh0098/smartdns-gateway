@@ -87,3 +87,23 @@ regressions, package verifications, and server tests before retaining the
 release archives.
 
 CI runs the browser tests through an isolated pinned Caddy container serving the actual static export with the headers extracted from the production Caddyfile. The API fixture uses only throwaway credentials and binds to loopback; the browser test observes the actual probe fetch invocation and simulates resolver-side observation using the issued token, without faking the fetch result or weakening CSP. Test-only internal TLS certificates are accepted by the browser runner; no production traffic is involved.
+
+
+## Client onboarding and visual workspace (0.12 preview)
+
+The redesigned responsive English/Persian UI maintains separate DNS observation
+and IP-level access status, provides platform-specific setup instructions,
+explicit read-only device status or activate/renew actions, and a public
+portal URL QR image generated locally by the resolver. The QR encodes only
+the configured service URL, never a credential. The private code is cleared
+from the form and never stored in localStorage, sessionStorage or URLs.
+The administrator workspace adds native accessible dialogs, a searchable
+device table and device selection, multiselect rule filters, contextual
+tutorials and transient status feedback. Theme preference is non-sensitive
+and can be stored in browser localStorage. No analytics, remote fonts or
+third-party browser scripts are used. Favicon and QR assets are generated
+locally under the existing API route and retain the restrictive CSP.
+
+The read-only POST /api/client/status endpoint requires the activation
+credential and returns only its current-network device profile, not other
+devices sharing an IP. It does not create, renew or move a grant.

@@ -58,9 +58,15 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 		s.managementAPI(w, r)
 	case r.Method == "GET" && r.URL.Path == "/api/admin/status":
 		s.adminAPI(w, r)
+	case r.Method == "GET" && r.URL.Path == "/api/favicon.svg":
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.WriteString(w, gatewayLogo)
+	case r.Method == "GET" && r.URL.Path == "/api/onboarding.png":
+		s.onboardingQR(w)
 	case r.Method == "GET" && r.URL.Path == "/api/config":
 		jsonReply(w, 200, map[string]any{"hostname": s.domain, "address": s.ip.String(), "leaseSeconds": int(s.leaseTTL.Seconds())})
-	case r.Method == "POST" && r.URL.Path == "/api/activate":
+	case r.Method == "POST" && (r.URL.Path == "/api/activate" || r.URL.Path == "/api/client/status"):
 		if !s.permitActivation(ip) {
 			w.Header().Set("Retry-After", "60")
 			http.Error(w, "rate limit", 429)
@@ -72,6 +78,15 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 			jsonReply(w, 403, map[string]any{"ok": false})
 			return
 		}
+		if r.URL.Path == "/api/client/status" {
+			profile, ok := s.clientProfile(ip, req.Code)
+			if !ok {
+				jsonReply(w, 403, map[string]any{"ok": false})
+				return
+			}
+			jsonReply(w, 200, map[string]any{"ok": true, "profile": profile})
+			return
+		}
 		auth, granted := s.activateCredential(ip, req.Code, false)
 		if !auth {
 			jsonReply(w, 403, map[string]any{"ok": false})
@@ -81,8 +96,12 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 			jsonReply(w, 429, map[string]any{"ok": false})
 			return
 		}
-		seconds, permanent := s.activationStatus(ip, req.Code)
-		jsonReply(w, 200, map[string]any{"ok": true, "leaseSeconds": seconds, "permanent": permanent})
+		profile, ok := s.clientProfile(ip, req.Code)
+		if !ok {
+			jsonReply(w, 403, map[string]any{"ok": false})
+			return
+		}
+		jsonReply(w, 200, map[string]any{"ok": true, "leaseSeconds": profile.LeaseSeconds, "permanent": profile.Permanent, "profile": profile})
 	case r.Method == "GET" && r.URL.Path == "/api/access":
 		jsonReply(w, 200, map[string]any{"active": s.allowed(ip)})
 	case r.Method == "POST" && r.URL.Path == "/api/probe":

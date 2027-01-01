@@ -46,3 +46,14 @@
 Each phase is an incremental preview, not a claim that the listed features
 are already available. No current live hostname, certificate, lease limits or
 policy is changed by this roadmap.
+
+
+## Extended roadmap (owner-approved)
+- 0.12: accessible, richer bilingual client onboarding and administration.
+- 0.13: aggregate upstream health, in-session charts, certificate warnings
+  and operator-isolated scheduled encrypted managed-state backups.
+- 0.14: intentionally skipped at owner direction (no new admin roles/groups).
+- 0.15: opt-in networking compatibility improvements, with explicit migration
+  checks before adding IPv6 listeners or service aliases to a live server.
+- 0.16: signed development distribution, external builds and safe installation
+  and upgrade tooling; stable 1.0 remains gated by independent validation.
