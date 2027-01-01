@@ -81,7 +81,7 @@ test('admin device lifecycle, one-time codes, policy stale draft and logout',asy
  await page.locator('#rule-open').click();await page.locator('#rule-value').fill('new.example.org');await page.locator('#rule-add').click();
  await expect(page.locator('#domainRules')).toHaveValue('example.org\nnew.example.org');
  await page.locator('#rule-search').fill('new.example.org');
- await page.getByRole('button',{name:'Remove from draft',exact:true}).click();
+ await page.getByRole('button',{name:'Remove from draft',exact:true}).click();await page.locator('#confirm-submit').click();
  await expect(page.locator('#domainRules')).toHaveValue('example.org');
  await page.locator('#rule-search').fill('');
  await page.locator('#nav-devices').click();
@@ -91,10 +91,10 @@ test('admin device lifecycle, one-time codes, policy stale draft and logout',asy
  await expect(page.locator('#activationCode')).toHaveText('c'.repeat(64));
  await expect(page.locator('#dohCode')).toHaveText('d'.repeat(64));
  await page.locator('#clearCodes').click();await expect(page.locator('#codeBox')).toHaveCount(0);
- await page.locator('#device-open').click();await page.locator('#deviceAction').selectOption('rotate');page.once('dialog',d=>d.accept());await page.locator('#deviceSubmit').click();
+ await page.locator('[data-client=laptop][data-action=rotate]').click();await page.locator('#deviceSubmit').click();
  await expect(page.locator('#codeBox')).toBeVisible();
- await expect(page.locator('#deviceSubmit')).toBeEnabled();
- await page.locator('#device-open').click();await page.locator('#deviceAction').selectOption('revoke');page.once('dialog',d=>d.accept());await page.locator('#deviceSubmit').click();
+ await page.locator('#clearCodes').click();
+ await page.locator('[data-client=laptop][data-action=revoke]').click();await page.locator('#deviceSubmit').click();
  await expect(page.locator('#deviceRows')).not.toContainText('laptop');await expect(page.locator('#codeBox')).toHaveCount(0);
  await page.locator('#nav-policies').click();
  await page.locator('#domainRules').fill('draft.example.org');
@@ -102,10 +102,10 @@ test('admin device lifecycle, one-time codes, policy stale draft and logout',asy
  await page.locator('#refresh').click();
  await expect(page.locator('#domainRules')).toHaveValue('draft.example.org');
  await expect(page.locator('#policySubmit')).toBeDisabled();
- page.once('dialog',d=>d.accept());await page.locator('#resetRules').click();
+ await page.locator('#resetRules').click();await page.locator('#confirm-submit').click();
  await expect(page.locator('#domainRules')).toHaveValue('updated.example.net');
  await page.locator('#domainRules').fill('saved.example.org');
- page.once('dialog',d=>d.accept());await page.locator('#policySubmit').click();
+ await page.locator('#policySubmit').click();await page.locator('#confirm-submit').click();
  await expect(page.locator('#manageMessage')).toContainText('Saved.');
  await expect(page.locator('#policySubmit')).toBeEnabled();
  await page.getByRole('button',{name:'Change language'}).click();await expect(page.locator('html')).toHaveAttribute('dir','rtl');
@@ -148,22 +148,22 @@ test('browser DNS not confirmed can independently verify system DNS',async({page
 test('admin approves exact static IP and lease settings, then disables access',async({page})=>{
  const errors=detectErrors(page);
  await login(page);
- await page.locator('#nav-devices').click();await page.locator('#access-device').selectOption('phone');
- await page.locator('#access-label').fill('Office laptop');
+ await page.locator('#nav-devices').click();await page.locator('[data-client=phone][data-action=access]').click();
+ await page.locator('#access-label').fill('Office laptop');await page.locator('#deviceForm details summary').click();
  await page.locator('#access-lease').fill('60');
  await page.locator('#access-static-ip').fill('1.1.1.1');
- page.on('dialog',d=>d.accept());
- await page.locator('#access-submit').click();
+
+ await page.locator('#deviceSubmit').click();
  await expect(page.locator('#deviceRows')).toContainText('Office laptop');
  await expect(page.locator('#deviceRows')).toContainText('Static IP');
  await expect(page.locator('#deviceRows')).toContainText('Until revoked');
- await expect(page.locator('#access-submit')).toBeEnabled();
+ await expect(page.locator('#device-modal')).toBeHidden();
  await page.reload();await expect(page.locator('#dashboard')).toBeVisible();
- await page.locator('#nav-devices').click();await page.locator('#access-device').selectOption('phone');
+ await page.locator('#nav-devices').click();await page.locator('[data-client=phone][data-action=access]').click();
  await expect(page.locator('#access-static-ip')).toHaveValue('1.1.1.1');
  await expect(page.locator('#access-lease')).toHaveValue('60');
  await page.locator('#access-disabled').check();
- await page.locator('#access-submit').click();
+ await page.locator('#deviceSubmit').click();
  await expect(page.locator('#deviceRows')).toContainText('Disabled');
  await expect(page.locator('#deviceRows')).not.toContainText('Static IP');
  expect(errors).toEqual([]);
@@ -187,16 +187,16 @@ test('advanced explicit policies preview draft vs saved and load revision histor
  await expect(page.locator('#preview-result')).toContainText('Direct suffix');
  await preview('blocked.example.ir');
  await expect(page.locator('#decision-draft')).toHaveText('Deny (DNS refused; relay blocked)');
- page.on('dialog',d=>d.accept());
- await page.locator('#policySubmit').click();await expect(page.locator('#manageMessage')).toContainText('Saved.');
+
+ await page.locator('#policySubmit').click();await page.locator('#confirm-submit').click();await expect(page.locator('#manageMessage')).toContainText('Saved.');
  await preview('selected.example.com');
  await expect(page.locator('#decision-current')).toHaveText('Selected TLS relay');
- await page.locator('#history-revision').selectOption('1');await page.locator('#history-load').click();
+ await page.locator('#history-revision').selectOption('1');await page.locator('#history-load').click();await page.locator('#confirm-submit').click();
  await expect(page.getByText('Prior rules loaded as a draft. Preview and save explicitly to apply.').first()).toBeVisible();
  await preview('selected.example.com');
  await expect(page.locator('#decision-current')).toHaveText('Selected TLS relay');
  await expect(page.locator('#decision-draft')).toHaveText('Direct DNS');
- await page.locator('#policySubmit').click();await expect(page.locator('#manageMessage')).toContainText('Saved.');
+ await page.locator('#policySubmit').click();await page.locator('#confirm-submit').click();await expect(page.locator('#manageMessage')).toContainText('Saved.');
  await preview('selected.example.com');
  await expect(page.locator('#decision-current')).toHaveText('Direct DNS');
  expect(errors).toEqual([]);
@@ -277,4 +277,25 @@ test('native modals, searchable device table and multiselect policy filter',asyn
  await page.locator('#rule-filter summary').click();
  await page.screenshot({path:testInfo.outputPath('policy-preview.png'),fullPage:true,animations:'disabled'});
  await page.getByRole('button',{name:'Change theme'}).click();await expect(page.locator('html')).toHaveAttribute('data-theme','light');
+});
+
+test('client subscription, renewal, sharing and private QR page',async({page,context,request})=>{
+ const errors=detectErrors(page);
+ await login(page);await page.locator('#nav-devices').click();
+ await page.locator('#device-open').click();await page.locator('#deviceId').fill('tablet');
+ await page.locator('#access-label').fill('Subscriber');await page.locator('input[name=expiry-mode][value=days]').check();
+ await page.locator('#client-duration').fill('30');await page.locator('#deviceSubmit').click();
+ await expect(page.locator('#share-modal')).toBeVisible();await expect(page.locator('#activationCode')).toHaveText('c'.repeat(64));
+ await expect(page.getByRole('img',{name:'Personal client QR'})).toBeVisible();
+ const download=page.waitForEvent('download');await page.getByRole('button',{name:'Download PNG'}).click();expect((await download).suggestedFilename()).toBe('smartdns-client-qr.png');
+ await page.getByRole('radio',{name:'Telegram Markdown'}).check();
+ await context.grantPermissions(['clipboard-read','clipboard-write']);await page.getByRole('button',{name:'Copy all',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toContain('Activation: `'+('c'.repeat(64))+'`');
+ await page.locator('#clearCodes').click();await page.locator('[data-client=tablet][data-action=renew]').click();await page.locator('#client-duration').fill('30');await page.locator('#deviceSubmit').click();
+ await expect(page.locator('#device-modal')).toBeHidden();
+ await page.reload();await expect(page.locator('#dashboard')).toBeVisible();await page.locator('#nav-devices').click();await page.locator('[data-client=tablet][data-action=share]').click();await expect(page.locator('#activationCode')).toHaveText('c'.repeat(64));
+ const client=await context.newPage();await client.goto('/#client='+('c'.repeat(64)));await expect(client.locator('#personal-client')).toContainText('Subscriber');expect(new URL(client.url()).hash).toBe('');
+ await expect(client.locator('#dohCode')).toHaveText('d'.repeat(64));expect((await (await request.get('/api/access')).json()).active).toBe(false);
+ await client.close();await page.locator('#clearCodes').click();await page.locator('[data-client=tablet][data-action=revoke]').click();await page.keyboard.press('Escape');await expect(page.locator('#deviceRows')).toContainText('tablet');
+ expect(errors).toEqual([]);
 });

@@ -26,6 +26,8 @@ type deviceAccess struct {
 	LeaseSeconds int64  `json:"leaseSeconds,omitempty"`
 	StaticIP     string `json:"staticIp,omitempty"`
 	StaticUntil  int64  `json:"staticUntil,omitempty"`
+	ExpiresAt    int64  `json:"expiresAt,omitempty"`
+	SealedCodes  string `json:"sealedCodes,omitempty"`
 }
 
 type accessEdit struct {
@@ -34,6 +36,8 @@ type accessEdit struct {
 	LeaseSeconds int64  `json:"leaseSeconds"`
 	StaticIP     string `json:"staticIp"`
 	StaticUntil  int64  `json:"staticUntil"`
+	ExpiresAt    *int64 `json:"expiresAt,omitempty"`
+	DurationDays int    `json:"durationDays,omitempty"`
 }
 
 func normalizeAccess(list []deviceAccess, devices map[string]deviceCredential, revision uint64) ([]deviceAccess, map[string]deviceAccess, error) {
@@ -47,11 +51,14 @@ func normalizeAccess(list []deviceAccess, devices map[string]deviceCredential, r
 		if _, ok := devices[p.ID]; !ok || !validDeviceID(p.ID) || p.Generation > revision {
 			return nil, nil, errors.New("invalid access device")
 		}
-		if p.Generation == 0 && (p.Disabled || p.LeaseSeconds != 0 || p.StaticIP != "" || p.StaticUntil != 0) {
+		if p.Generation == 0 && (p.Disabled || p.LeaseSeconds != 0 || p.StaticIP != "" || p.StaticUntil != 0 || p.ExpiresAt != 0 || p.SealedCodes != "") {
 			return nil, nil, errors.New("access policy requires a generation")
 		}
 		if _, ok := policies[p.ID]; ok {
 			return nil, nil, errors.New("duplicate access device")
+		}
+		if p.ExpiresAt < 0 || p.ExpiresAt > maxStaticExpiry || len(p.SealedCodes) > 256 {
+			return nil, nil, errors.New("invalid client expiry or sealed credentials")
 		}
 		p.Label = strings.TrimSpace(p.Label)
 		if !utf8.ValidString(p.Label) || len(p.Label) > 96 {
@@ -95,8 +102,18 @@ func (p deviceAccess) ttl(fallback time.Duration) time.Duration {
 	return fallback
 }
 
+func (p deviceAccess) expired(now time.Time) bool {
+	return p.ExpiresAt != 0 && !now.Before(time.Unix(p.ExpiresAt, 0))
+}
+func (p deviceAccess) capExpiry(end time.Time) time.Time {
+	if p.ExpiresAt != 0 && time.Unix(p.ExpiresAt, 0).Before(end) {
+		return time.Unix(p.ExpiresAt, 0)
+	}
+	return end
+}
+
 func (p deviceAccess) staticGrant(now time.Time) (netip.Addr, time.Time, bool) {
-	if p.Disabled || p.StaticIP == "" {
+	if p.Disabled || p.expired(now) || p.StaticIP == "" {
 		return netip.Addr{}, time.Time{}, false
 	}
 	ip, err := netip.ParseAddr(p.StaticIP)
@@ -107,6 +124,7 @@ func (p deviceAccess) staticGrant(now time.Time) (netip.Addr, time.Time, bool) {
 	if p.StaticUntil != 0 {
 		end = time.Unix(p.StaticUntil, 0)
 	}
+	end = p.capExpiry(end)
 	return ip, end, now.Before(end)
 }
 
@@ -133,7 +151,7 @@ func (s *service) replaceAccessLocked(next map[string]deviceCredential, policies
 	for _, l := range s.leases {
 		for id := range l.grants {
 			d, ok := next[id]
-			if !ok || s.devices[id] != d || policies[id].Disabled || s.devicePolicies[id].Generation != policies[id].Generation {
+			if !ok || s.devices[id] != d || policies[id].Disabled || policies[id].expired(now) || s.devicePolicies[id].Generation != policies[id].Generation {
 				delete(l.grants, id)
 			}
 		}

@@ -6,17 +6,18 @@ import { adminTranslations } from '../lib/translations';
 import { GatewaySettings } from '../lib/gateway-settings';
 import { Operations } from '../lib/operations';
 import { Reliability } from '../lib/reliability';
+import { ClientSharing } from '../lib/client-sharing';
 
 const ruleKinds={domains:'relaySuffix',relayHosts:'relayExact',directHosts:'directExact',directSuffixes:'directSuffix',denyHosts:'denyExact',denySuffixes:'denySuffix'};
 const ruleKeys=Object.keys(ruleKinds);
 const emptyDraft={...Object.fromEntries(ruleKeys.map(key=>[key,''])),revision:null,dirty:false};
 function policyPayload(draft){return Object.fromEntries(ruleKeys.map(key=>[key,splitRules(draft[key]||'')]));}
-const emptyAccess = {id:'',label:'',disabled:false,leaseMinutes:0,staticIp:'',staticExpiry:'',revision:null};
+const emptyAccess = {id:'',label:'',disabled:false,leaseMinutes:0,staticIp:'',staticExpiry:'',expiry:'',expiryMode:'permanent',durationDays:30,originalExpiry:0,originalStaticExpiry:0,revision:null};
 function accessDraftFor(managed,id){
  if(!managed||!id||!managed.devices.includes(id))return {...emptyAccess};
  const p=managed.access?.find(x=>x.id===id)||{};const until=p.staticUntil?new Date(p.staticUntil*1000):null;
- const local=until?new Date(until.getTime()-until.getTimezoneOffset()*60000).toISOString().slice(0,16):'';
- return {id,label:p.label||'',disabled:!!p.disabled,leaseMinutes:(p.leaseSeconds||0)/60,staticIp:p.staticIp||'',staticExpiry:local,revision:managed.revision};
+ const localDate=d=>d?new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16):'';const local=localDate(until);
+ return {id,label:p.label||'',disabled:!!p.disabled,leaseMinutes:(p.leaseSeconds||0)/60,staticIp:p.staticIp||'',staticExpiry:local,expiry:localDate(p.expiresAt?new Date(p.expiresAt*1000):null),expiryMode:p.expiresAt?'date':'permanent',durationDays:30,originalExpiry:p.expiresAt||0,originalStaticExpiry:p.staticUntil||0,revision:managed.revision};
 }
 function savedDraft(managed) {
   return managed ? {...Object.fromEntries(ruleKeys.map(key=>[key,(managed[key]||[]).join('\n')])),revision:managed.revision,dirty:false} : {...emptyDraft};
@@ -34,12 +35,12 @@ function Metrics({ status, language, t, diagnostics=false }) {
   const visible=metrics.filter(([k])=>diagnostics?!overviewKeys.includes(k):overviewKeys.includes(k));
   return <section className="metrics" id={diagnostics?'diagnostics-metrics':'metrics'} aria-label={t.status}>{visible.map(([k,v])=><article className="panel metric" key={k}><span className="metric-label">{t[k]}</span><strong className="metric-value" dir="ltr">{v}</strong></article>)}</section>;
 }
-function Devices({ status, managed, language, t, onSelect, writeDisabled, search, onSearch }) {
+function Devices({ status, managed, language, t, onAction, writeDisabled, search, onSearch }) {
   const filtered=status.devices.filter(d=>[d.id,d.label||''].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
   const num = n => new Intl.NumberFormat(language).format(n);
   const duration = seconds => { const h=Math.floor(seconds/3600),m=Math.floor((seconds%3600)/60);return language==='fa'?num(h)+' ساعت '+num(m)+' دقیقه':num(h)+'h '+num(m)+'m'; };
   return <section className="panel"><div className="section-heading"><div><h2>{t.devices}</h2><p id="deviceMode" className="muted">{t[status.deviceMode?'managed':'legacy']}</p></div><span className="badge">{num(status.devices.length)}</span></div>
-    <label htmlFor="device-search">{t.searchDevices}</label><input id="device-search" className="table-search" value={search} onChange={e=>onSearch(e.target.value)} placeholder={t.searchDevices}/><div className="table-wrap"><table><thead><tr><th scope="col">{t.device}</th><th scope="col">{t.status}</th><th scope="col">{t.expires}</th>{managed&&<th scope="col">{t.actions}</th>}</tr></thead><tbody id="deviceRows">{filtered.length ? filtered.map(d=><tr key={d.id}><td><span dir="ltr">{d.id}</span>{d.label&&<div className="muted">{d.label}</div>}</td><td><span className={'device-status '+(d.active?'active':'')}>{t[d.disabled?'disabled':d.active?'active':'inactive']}</span>{d.staticActive&&<span className="badge">{t.staticAccess}</span>}{d.roamingActive&&<span className="badge">{t.roamingAccess}</span>}</td><td>{d.permanent?t.permanent:d.active?duration(d.expiresIn):'—'}</td>{managed&&<td><button className="button secondary" type="button" disabled={writeDisabled} onClick={()=>onSelect(d.id)}>{t.selectDevice}</button></td>}</tr>):<tr><td colSpan={managed?4:3}>{search?t.noMatches:t.none}</td></tr>}</tbody></table></div>
+    <label htmlFor="device-search">{t.searchDevices}</label><input id="device-search" className="table-search" value={search} onChange={e=>onSearch(e.target.value)} placeholder={t.searchDevices}/><div className="table-wrap"><table><thead><tr><th scope="col">{t.device}</th><th scope="col">{t.status}</th><th scope="col">{t.expires}</th>{managed&&<th scope="col">{t.clientExpiry}</th>}{managed&&<th scope="col">{t.actions}</th>}</tr></thead><tbody id="deviceRows">{filtered.length ? filtered.map(d=><tr key={d.id}><td><span dir="ltr">{d.id}</span>{d.label&&<div className="muted">{d.label}</div>}</td><td><span className={'device-status '+(d.active?'active':'')}>{t[d.disabled?'disabled':managed?.access?.some(p=>p.id===d.id&&p.expiresAt>0&&p.expiresAt<=Date.now()/1000)?'expiredClient':d.active?'active':'inactive']}</span>{d.staticActive&&<span className="badge">{t.staticAccess}</span>}{d.roamingActive&&<span className="badge">{t.roamingAccess}</span>}</td><td>{d.permanent?t.permanent:d.active?duration(d.expiresIn):'—'}</td>{managed&&<><td>{managed.access?.find(p=>p.id===d.id)?.expiresAt?new Date(managed.access.find(p=>p.id===d.id).expiresAt*1000).toLocaleString(language):t.noExpiry}</td><td><div className="actions client-actions">{['access','share','renew','rotate','revoke'].map(action=><button key={action} data-client={d.id} data-action={action} type="button" className={'button secondary small-button '+(action==='revoke'?'danger-text':'')} disabled={action==='share'?false:writeDisabled||(action==='renew'&&!managed.access?.find(p=>p.id===d.id)?.expiresAt)} onClick={()=>onAction(action,d.id)}>{t[action==='access'?'editClient':action==='share'?'shareClient':action==='renew'?'renewClient':action]}</button>)}</div></td></>}</tr>):<tr><td colSpan={managed?5:3}>{search?t.noMatches:t.none}</td></tr>}</tbody></table></div>
     {!managed && <p className="muted" id="operatorHint">{t.operator}</p>}
   </section>;
 }
@@ -57,16 +58,17 @@ export default function Admin() {
   const [message,setMessage] = useState(''), [manageMessage,setManageMessage] = useState('');
   const [updated,setUpdated] = useState(null);
   const [deviceId,setDeviceId] = useState(''), [deviceAction,setDeviceAction] = useState('add');
+  const [share,setShare]=useState(null),[shareModal,setShareModal]=useState(false),[shareError,setShareError]=useState(''),[confirmation,setConfirmation]=useState(null);
   const operation = useRef(null);
   const [logoutPending,setLogoutPending]=useState(false);
   const [accessDraft,setAccessDraft]=useState(emptyAccess);
   const [ruleType,setRuleType]=useState('domains'),[ruleValue,setRuleValue]=useState(''),[ruleSearch,setRuleSearch]=useState(''),[ruleFeedback,setRuleFeedback]=useState('');
-  const [ruleFilter,setRuleFilter]=useState([]),[rulePage,setRulePage]=useState(0);
+  const [ruleFilter,setRuleFilter]=useState([]),[rulePage,setRulePage]=useState(0),[editingRule,setEditingRule]=useState(null);
   const [previewHost,setPreviewHost]=useState(''),[preview,setPreview]=useState(null),[previewMessage,setPreviewMessage]=useState(''),[historyRevision,setHistoryRevision]=useState('');
   useEffect(()=>{setPreview(null);setPreviewMessage('');},[managed?.revision,draft.revision,draft.domains,draft.directHosts,draft.relayHosts,draft.directSuffixes,draft.denyHosts,draft.denySuffixes,previewHost]);
   const clearPrivate = useCallback(() => {
     operation.current?.abort(); operation.current = null;
-    sectionsReady.current=false;setSection('overview');setSamples([]);setLiveSampling(false);lastStatus.current=null;setPreviousStatus(null);setRuleFilter([]);setRulePage(0);setDeviceModal(false);setRuleModal(false);setDeviceSearch('');setAccessSearch('');setShowSecret(false);setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setBusy(false); setConflicted(false);
+    sectionsReady.current=false;setSection('overview');setSamples([]);setLiveSampling(false);lastStatus.current=null;setPreviousStatus(null);setRuleFilter([]);setRulePage(0);setDeviceModal(false);setRuleModal(false);setEditingRule(null);setDeviceSearch('');setAccessSearch('');setShowSecret(false);setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setShare(null);setShareModal(false);setShareError('');setConfirmation(null); setBusy(false); setConflicted(false);
     setDeviceId(''); setDeviceAction('add'); setMessage(''); setManageMessage(''); setUpdated(null);setRuleType('domains');setRuleValue('');setRuleSearch('');setRuleFeedback('');setAccessDraft({...emptyAccess});setPreviewHost('');setPreview(null);setPreviewMessage('');setHistoryRevision('');
   }, []);
   // Refreshes and navigation use the opaque cookie; only sensitive one-time
@@ -148,6 +150,7 @@ export default function Admin() {
       }
       setManageMessage('saved');if(path==='/device')setDeviceModal(false);
       await snapshot(ctrl,{resetDraft:path==='/policy',resetAccess:path==='/device'&&payload.id===accessDraft.id});
+      if(data.codes&&current(ctrl)){setDeviceId(payload.id);setShareModal(true);try{const result=await api('/api/admin/management/client-share',{method:'POST',body:{id:payload.id},signal:ctrl.signal});if(current(ctrl))setShare(result);}catch{if(current(ctrl)){setShare({codes:data.codes,link:window.location.origin+'/#client='+data.codes.activation,dohUrl:window.location.origin+'/dns-query/'+data.codes.doh});setShareError('shareFailed');}}}
     }catch(error){
       if(current(ctrl)){
         if(error.status===401){clearPrivate();setMessage('sessionExpired');}
@@ -165,18 +168,37 @@ export default function Admin() {
   const writeDisabled=busy||conflicted||!managed?.writeEnabled;
   const canSave=!writeDisabled&&!stale;
   const accessStale=!!accessDraft.id && accessDraft.revision!==managed?.revision;
-  function selectAccess(id){setAccessDraft(accessDraftFor(managed,id));}
+  function selectAccess(id){setDeviceId(id);setAccessDraft(accessDraftFor(managed,id));}
   function editAccess(key,value){setAccessDraft(old=>({...old,[key]:value,...(key==='staticIp'&&!value.trim()?{staticExpiry:''}:{})}));}
-  function saveAccess(event){
-    event.preventDefault();
-    if(writeDisabled||accessStale||!accessDraft.id)return;
-    const min=Number(accessDraft.leaseMinutes),lease=min*60;
-    const ip=accessDraft.staticIp.trim(),until=accessDraft.staticExpiry?Math.floor(new Date(accessDraft.staticExpiry).getTime()/1000):0;
-    if(!Number.isInteger(lease)||lease<0||lease>86400||(!Number.isFinite(until))||(!ip&&until)){setManageMessage('accessInvalid');return;}
-    if(!window.confirm(t.confirmAccess))return;
-    if(ip&&!window.confirm(t.confirmStatic))return;
-    modify('/device','POST',{revision:accessDraft.revision,action:'access',id:accessDraft.id,access:{label:accessDraft.label,disabled:!!accessDraft.disabled,leaseSeconds:lease,staticIp:ip,staticUntil:until}});
+  function openClient(action,id=''){
+    setDeviceAction(action);setDeviceId(id);setShare(null);setCodes(null);setShareError('');
+    if(action==='share'){revealClient(id);return;}
+    setAccessDraft(id?accessDraftFor(managed,id):{...emptyAccess,revision:managed.revision});setDeviceModal(true);
   }
+  async function revealClient(id){
+    const ctrl=begin();if(!ctrl)return;setShareModal(true);
+    try{const result=await api('/api/admin/management/client-share',{method:'POST',body:{id},signal:ctrl.signal});if(current(ctrl))setShare(result);}
+    catch(error){if(current(ctrl)){if(error.status===401){clearPrivate();setMessage('sessionExpired');}else setShareError(error.status===404?'legacyCodes':'shareFailed');}}
+    finally{finish(ctrl);}
+  }
+  function closeShare(){setShareModal(false);setShare(null);setCodes(null);setShareError('');}
+  function saveClient(event){
+    event.preventDefault();if(writeDisabled||accessStale)return;
+    const id=deviceId.trim(),action=deviceAction;
+    if(!id)return;
+    if(action==='rotate'||action==='revoke'){modify('/device','POST',{revision:managed.revision,action,id});return;}
+    if(action==='renew'){
+      const days=Number(accessDraft.durationDays);if(!Number.isInteger(days)||days<1||days>3650){setManageMessage('accessInvalid');return;}
+      modify('/device','POST',{revision:accessDraft.revision,action,id,access:{durationDays:days}});return;
+    }
+    const lease=Number(accessDraft.leaseMinutes)*60,ip=accessDraft.staticIp.trim(),until=accessDraft.staticExpiry?Math.floor(new Date(accessDraft.staticExpiry).getTime()/1000):0;
+    const expiry=accessDraft.expiry?Math.floor(new Date(accessDraft.expiry).getTime()/1000):0,days=Number(accessDraft.durationDays);
+    if(!Number.isInteger(lease)||lease<0||lease>86400||!Number.isFinite(until)||(!ip&&until)||(accessDraft.expiryMode==='date'&&(!Number.isSafeInteger(expiry)||expiry<=0))||(accessDraft.expiryMode==='days'&&(!Number.isInteger(days)||days<1||days>3650))){setManageMessage('accessInvalid');return;}
+    const currentDraft=action==='access'?accessDraftFor(managed,id):emptyAccess;
+    const expiryFields=accessDraft.expiryMode==='days'?{durationDays:days}:accessDraft.expiryMode==='permanent'?{expiresAt:0}:{expiresAt:accessDraft.expiry===currentDraft.expiry?currentDraft.originalExpiry:expiry};
+    modify('/device','POST',{revision:accessDraft.revision,action,id,access:{label:accessDraft.label,disabled:!!accessDraft.disabled,leaseSeconds:lease,staticIp:ip,staticUntil:accessDraft.staticExpiry===currentDraft.staticExpiry?currentDraft.originalStaticExpiry||0:until,...expiryFields}});
+  }
+  function askConfirm(text,run){setConfirmation({text,run});}
   const allRules=ruleKeys.flatMap(kind=>[...new Set(splitRules(draft[kind]||''))].map(value=>({kind,value})));
   const filteredRules=allRules.filter(r=>(!ruleFilter.length||ruleFilter.includes(r.kind))&&r.value.toLowerCase().includes(ruleSearch.trim().toLowerCase()));
   const pageSize=20, pageIndex=Math.min(rulePage,Math.max(0,Math.ceil(filteredRules.length/pageSize)-1));
@@ -185,9 +207,9 @@ export default function Admin() {
     let value=ruleValue.trim().toLowerCase().replace(/\.$/,'');
     if(['domains','directSuffixes','denySuffixes'].includes(ruleType))value=value.replace(/^\./,'');
     if(!value||value.length>253||!value.split('.').every(x=>x.length<=63&&/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(x))){setRuleFeedback('ruleInvalid');return;}
-    if(splitRules(draft[ruleType]).some(x=>x.toLowerCase()===value)){setRuleFeedback('ruleDuplicate');return;}
-    setDraft(old=>({...old,[ruleType]:[...splitRules(old[ruleType]),value].join('\n'),dirty:true}));
-    setRuleFeedback('ruleDraft');setRuleValue('');setRuleModal(false);
+    if(splitRules(draft[ruleType]).some(x=>x.toLowerCase()===value&&!(editingRule?.kind===ruleType&&editingRule?.value===x))){setRuleFeedback('ruleDuplicate');return;}
+    setDraft(old=>{const next={...old};if(editingRule)next[editingRule.kind]=splitRules(next[editingRule.kind]).filter(x=>x!==editingRule.value).join('\n');next[ruleType]=[...splitRules(next[ruleType]),value].join('\n');return {...next,dirty:true};});
+    setRuleFeedback('ruleDraft');setRuleValue('');setEditingRule(null);setRuleModal(false);
   }
   function removeRule(kind,value){
     if(!canSave)return;
@@ -207,8 +229,7 @@ export default function Admin() {
   }
   async function loadHistory(){
     if(!managed||!historyRevision||writeDisabled)return;
-    if(draft.dirty&&!window.confirm(t.discard))return;
-    if(!window.confirm(t.confirmHistory))return;
+
     const ctrl=begin();if(!ctrl)return;setRuleFeedback('');
     try{
       const result=await api('/api/admin/management/policy/history',{method:'POST',body:{revision:managed.revision,restoreRevision:Number(historyRevision)},signal:ctrl.signal});
@@ -221,7 +242,7 @@ export default function Admin() {
   function winningRule(d){return t['winner_'+d.ruleType]||d.ruleType;}
   const num=n=>new Intl.NumberFormat(language).format(n);
   const navSections=[['overview','01'],['devices','02'],...(managed?[['policies','03']]:[]),['gateway','04'],['diagnostics','05'],['operations','06'],...(managed?[['audit','07']]:[])];
-  const navigate=id=>{if(!['diagnostics','operations'].includes(id))setLiveSampling(false);setDeviceModal(false);setRuleModal(false);setSection(id);window.history.replaceState(null,'','#'+id);};
+  const navigate=id=>{if(!['diagnostics','operations'].includes(id))setLiveSampling(false);setDeviceModal(false);setRuleModal(false);closeShare();setConfirmation(null);setSection(id);window.history.replaceState(null,'','#'+id);};
   return <><Head><title>SmartDNS Gateway | Administration</title><meta name="description" content="Private resolver administration."/></Head>
     <main className="shell admin">
       <Header title={t.title} subtitle={t.subtitle} link="/" linkLabel={t.portal} language={language} toggle={toggle}/>
@@ -236,52 +257,48 @@ export default function Admin() {
           {section==='diagnostics'&&<><Reliability status={status} samples={samples} live={liveSampling} setLive={setLiveSampling} t={t} language={language}/><Metrics status={status} t={t} language={language} diagnostics/><section className="panel"><h3>{t.diagnosticsNoteTitle}</h3><p className="muted">{t.diagnosticsNote}</p></section></>}
           {section==='operations'&&<><Reliability status={status} samples={samples} live={liveSampling} setLive={setLiveSampling} t={t} language={language}/><Operations status={status} previous={previousStatus} t={t} language={language} managed={managed}/></>}
           {section==='gateway'&&<GatewaySettings t={t} language={language} managed={managed} updated={updated} onUnauthorized={()=>{clearPrivate();setMessage('sessionExpired');}}/>}
-        <div hidden={section!=='devices'}><Devices status={status} managed={managed} t={t} language={language} writeDisabled={writeDisabled} search={deviceSearch} onSearch={setDeviceSearch} onSelect={id=>{setDeviceId(id);setDeviceAction('rotate');selectAccess(id);document.getElementById('access-device')?.focus();}}/></div>
+        <div hidden={section!=='devices'}><Devices status={status} managed={managed} t={t} language={language} writeDisabled={writeDisabled} search={deviceSearch} onSearch={setDeviceSearch} onAction={openClient}/></div>
         {managed&&<section className="management" id="management" hidden={!["devices","policies","audit"].includes(section)}>
           <div className="panel management-meta">
           <div className="section-heading"><div><p className="eyebrow">{t.revision} {num(managed.revision)}</p><h2>{t.manageTitle}</h2></div><span id="managedMode" className="badge">{t[managed.writeEnabled?'writeMode':'readOnly']}</span></div>
           <p id="manageMessage" role="status" className="muted">{manageMessage&&t[manageMessage]}{stale&&<span className="warn"> {t.stale}</span>}</p></div>
-          <div hidden={section!=='devices'}><section className="panel"><div className="section-heading"><div><h3>{t.credentialsTitle}</h3><p className="muted">{t.credentialsDetail}</p></div><button type="button" id="device-open" className="button" disabled={writeDisabled} onClick={()=>setDeviceModal(true)}>{t.manageCredentials}</button></div>
-          <Modal id="device-modal" open={deviceModal} title={t.manageCredentials} description={t.credentialsDetail} onClose={()=>setDeviceModal(false)} closeLabel={t.close} busy={busy}><form id="deviceForm" onSubmit={e=>{e.preventDefault();if(writeDisabled)return;if(deviceAction!=='add'&&!window.confirm(t.confirmRevoke))return;modify('/device','POST',{revision:managed.revision,action:deviceAction,id:deviceId.trim()});}}>
-            <label htmlFor="deviceId">{t.idLabel}</label><div className="row"><input id="deviceId" value={deviceId} onChange={e=>setDeviceId(e.target.value)} maxLength={32} pattern="[a-z0-9](?:[a-z0-9_]|-){0,31}" required autoComplete="off" spellCheck={false} disabled={writeDisabled} dir="ltr"/>
-              <select id="deviceAction" aria-label={t.device} value={deviceAction} onChange={e=>setDeviceAction(e.target.value)} disabled={writeDisabled}>{['add','rotate','revoke'].map(action=><option key={action} value={action}>{t[action]}</option>)}</select><button id="deviceSubmit" className="button" disabled={writeDisabled}>{t.apply}</button></div>
-          </form></Modal>
-          {codes&&<div id="codeBox" className="one-time"><h3>{t.oneTime}</h3>
-            {[['activation',t.activationLabel,'activationCode'],['doh',t.dohLabel,'dohCode']].map(([key,label,id])=><div key={key}><div className="section-heading"><p>{label}</p><CopyButton value={codes[key]} label={t.copy} copied={t.copied} failed={t.copyFailed}/></div><pre id={id} dir="ltr">{codes[key]}</pre></div>)}
-            <button type="button" className="button secondary" id="clearCodes" onClick={()=>setCodes(null)}>{t.clear}</button>
-          </div>}</section>
-          <section aria-labelledby="access-heading" className="panel">
-            <h3 id="access-heading">{t.deviceAccess}</h3>
-            <p className="muted">{managed.roamingPersistent?t.persistentOn:t.persistentOff}</p>{status.roamingLastCheckpoint&&<p className="muted">{t.lastCheckpoint}: {new Date(status.roamingLastCheckpoint).toLocaleString(language)}</p>}
-            {Array.isArray(managed.access)?<form id="access-form" onSubmit={saveAccess}>
-              <label htmlFor="access-search">{t.searchDevices}</label><input id="access-search" value={accessSearch} onChange={e=>setAccessSearch(e.target.value)} placeholder={t.searchDevices}/><label htmlFor="access-device">{t.selectDevice}</label>
-              <select id="access-device" value={accessDraft.id} onChange={e=>selectAccess(e.target.value)} disabled={busy}><option value="">{t.selectDevice}</option>{managed.devices.filter(id=>id===accessDraft.id||id.toLowerCase().includes(accessSearch.trim().toLowerCase())).map(id=><option key={id} value={id}>{id}</option>)}</select>
-              {accessDraft.id&&<>
-                <label htmlFor="access-label">{t.deviceLabel}</label><input id="access-label" value={accessDraft.label} maxLength={96} onChange={e=>editAccess('label',e.target.value)} disabled={writeDisabled||accessStale}/>
-                <label className="check-label"><input id="access-disabled" type="checkbox" checked={accessDraft.disabled} onChange={e=>editAccess('disabled',e.target.checked)} disabled={writeDisabled||accessStale}/>{t.disableDevice}</label>
-                <label htmlFor="access-lease">{t.leaseMinutes} ({t.defaultLease}: {num((managed.defaultLeaseSeconds||21600)/60)})</label><input id="access-lease" type="number" min={0} max={1440} step={1} value={accessDraft.leaseMinutes} onChange={e=>editAccess('leaseMinutes',e.target.value)} disabled={writeDisabled||accessStale}/>
-                <label htmlFor="access-static-ip">{t.staticIP}</label><input id="access-static-ip" value={accessDraft.staticIp} onChange={e=>editAccess('staticIp',e.target.value)} dir="ltr" maxLength={15} autoComplete="off" disabled={writeDisabled||accessStale}/>
-                <p className="muted">{t.staticWarning}</p>
-                <label htmlFor="access-static-expiry">{t.staticExpiry}</label><input id="access-static-expiry" type="datetime-local" value={accessDraft.staticExpiry} onChange={e=>editAccess('staticExpiry',e.target.value)} disabled={writeDisabled||accessStale||!accessDraft.staticIp.trim()}/>
-                {accessStale&&<p className="warn">{t.stale}</p>}
-                <div className="actions"><button id="access-submit" className="button" disabled={writeDisabled||accessStale}>{t.saveAccess}</button><button type="button" className="button secondary" onClick={()=>selectAccess(accessDraft.id)} disabled={busy}>{t.resetRules}</button></div>
-              </>}
-            </form>:<p className="muted">{t.accessUnavailable}</p>}
-          </section>
+          <div hidden={section!=='devices'}><section className="panel"><div className="section-heading"><div><h3>{t.credentialsTitle}</h3><p className="muted">{t.clientManagementHelp}</p></div><button type="button" id="device-open" className="button" disabled={writeDisabled} onClick={()=>openClient('add')}>＋ {t.addClient}</button></div><p className="muted">{managed.roamingPersistent?t.persistentOn:t.persistentOff}</p></section>
+          <Modal id="device-modal" open={deviceModal} title={t[deviceAction==='add'?'addClient':deviceAction==='access'?'editClient':deviceAction==='renew'?'renewClient':deviceAction]} description={t[deviceAction==='rotate'?'rotateWarning':deviceAction==='revoke'?'deleteWarning':deviceAction==='renew'?'renewHelp':'clientManagementHelp']} onClose={()=>setDeviceModal(false)} closeLabel={t.close} busy={busy}>
+            <form id="deviceForm" onSubmit={saveClient}>
+              {deviceAction==='add'?<><label htmlFor="deviceId">{t.idLabel}</label><input id="deviceId" value={deviceId} onChange={e=>setDeviceId(e.target.value)} maxLength={32} pattern="[a-z0-9](?:[a-z0-9_]|-){0,31}" required autoComplete="off" spellCheck={false} disabled={writeDisabled} dir="ltr"/></>:<div className="badge" dir="ltr">{deviceId}</div>}
+              {['add','access'].includes(deviceAction)&&<><label htmlFor="access-label">{t.deviceLabel}</label><input id="access-label" value={accessDraft.label} maxLength={96} onChange={e=>editAccess('label',e.target.value)}/>
+                <label className="check-label"><input id="access-disabled" type="checkbox" checked={accessDraft.disabled} onChange={e=>editAccess('disabled',e.target.checked)}/>{t.disableDevice}</label>
+                <fieldset className="segmented"><legend>{t.clientExpiry}</legend>{[['permanent',t.noExpiry],['date',t.chooseDate],['days',t.durationDays]].map(([key,label])=><label key={key}><input name="expiry-mode" type="radio" value={key} checked={accessDraft.expiryMode===key} onChange={()=>editAccess('expiryMode',key)}/>{label}</label>)}</fieldset>
+                {accessDraft.expiryMode==='date'&&<><label htmlFor="client-expiry">{t.chooseDate}</label><input id="client-expiry" type="datetime-local" value={accessDraft.expiry} required onChange={e=>editAccess('expiry',e.target.value)}/></>}
+                <p className="muted">{t.expiryHelp}</p>
+                <details open={!!accessDraft.staticIp}><summary>{t.advancedAccess}</summary><label htmlFor="access-lease">{t.leaseMinutes} ({t.defaultLease}: {num((managed.defaultLeaseSeconds||21600)/60)})</label><input id="access-lease" type="number" min={0} max={1440} step={1} value={accessDraft.leaseMinutes} onChange={e=>editAccess('leaseMinutes',e.target.value)}/>
+                <label htmlFor="access-static-ip">{t.staticIP}</label><input id="access-static-ip" value={accessDraft.staticIp} onChange={e=>editAccess('staticIp',e.target.value)} dir="ltr" maxLength={15} autoComplete="off"/><p className="muted">{t.staticWarning}</p>
+                <label htmlFor="access-static-expiry">{t.staticExpiry}</label><input id="access-static-expiry" type="datetime-local" value={accessDraft.staticExpiry} onChange={e=>editAccess('staticExpiry',e.target.value)} disabled={!accessDraft.staticIp.trim()}/></details></>}
+              {(deviceAction==='renew'||(['add','access'].includes(deviceAction)&&accessDraft.expiryMode==='days'))&&<><label htmlFor="client-duration">{t.durationDays}</label><input id="client-duration" type="number" min={1} max={3650} step={1} value={accessDraft.durationDays} required onChange={e=>editAccess('durationDays',e.target.value)}/><div className="actions">{[7,30,90,365].map(d=><button key={d} type="button" className="button secondary small-button" onClick={()=>editAccess('durationDays',d)}>{d}</button>)}</div></>}
+              {accessStale&&<p className="warn">{t.stale}</p>}
+              {manageMessage&&manageMessage!=='saved'&&<p className="warn" role="status">{t[manageMessage]}</p>}
+              <div className="actions modal-footer"><button type="button" className="button secondary" disabled={busy} onClick={()=>setDeviceModal(false)}>{t.close}</button><button id="deviceSubmit" className={'button '+(deviceAction==='revoke'?'danger-button':'')} disabled={writeDisabled||accessStale}>{t[deviceAction==='add'?'addClient':deviceAction==='access'?'saveAccess':deviceAction==='renew'?'renewClient':deviceAction]}</button></div>
+            </form>
+          </Modal>
+          <Modal id="share-modal" open={shareModal} title={t.shareClient} description={deviceId} onClose={closeShare} closeLabel={t.close} busy={busy}>
+            {shareError&&<p className="warn" role="status">{t[shareError]}</p>}{busy&&!share&&<p>{t.busy}</p>}
+            {share&&<ClientSharing share={share} id={deviceId} t={t}/>}
+            <button type="button" className="button secondary" id="clearCodes" disabled={busy} onClick={closeShare}>{t.close}</button>
+          </Modal>
           </div><div hidden={section!=='policies'}>
           <section aria-labelledby="rules-heading" className="panel rule-editor">
-            <div className="section-heading"><div><h3 id="rules-heading">{t.policyEditor}</h3><p className="muted">{t.ruleEditorDetail}</p></div><button id="rule-open" type="button" className="button" disabled={!canSave} onClick={()=>setRuleModal(true)}>{t.addRule}</button></div>
-            <Modal id="rule-modal" open={ruleModal} title={t.addRule} description={t.ruleEditorDetail} onClose={()=>setRuleModal(false)} closeLabel={t.close}><form onSubmit={addRule}><label htmlFor="rule-value">{t.ruleDomain}</label><div className="row"><input id="rule-value" value={ruleValue} onChange={e=>setRuleValue(e.target.value)} dir="ltr" maxLength={253} spellCheck={false} disabled={!canSave} required/><select aria-label={t.ruleAction} id="rule-type" value={ruleType} onChange={e=>setRuleType(e.target.value)} disabled={!canSave}>{Object.entries(ruleKinds).map(([key,label])=><option key={key} value={key}>{t[label]}</option>)}</select><button id="rule-add" className="button secondary" disabled={!canSave}>{t.addRule}</button></div><p role="status" className="warn">{['ruleInvalid','ruleDuplicate'].includes(ruleFeedback)&&t[ruleFeedback]}</p></form></Modal>
+            <div className="section-heading"><div><h3 id="rules-heading">{t.policyEditor}</h3><p className="muted">{t.ruleEditorDetail}</p></div><button id="rule-open" type="button" className="button" disabled={!canSave} onClick={()=>{setEditingRule(null);setRuleValue('');setRuleModal(true);}}>{t.addRule}</button></div>
+            <Modal id="rule-modal" open={ruleModal} title={editingRule?t.editRule:t.addRule} description={t.ruleEditorDetail} onClose={()=>setRuleModal(false)} closeLabel={t.close}><form onSubmit={addRule}><label htmlFor="rule-value">{t.ruleDomain}</label><div className="row"><input id="rule-value" value={ruleValue} onChange={e=>setRuleValue(e.target.value)} dir="ltr" maxLength={253} spellCheck={false} disabled={!canSave} required/><select aria-label={t.ruleAction} id="rule-type" value={ruleType} onChange={e=>setRuleType(e.target.value)} disabled={!canSave}>{Object.entries(ruleKinds).map(([key,label])=><option key={key} value={key}>{t[label]}</option>)}</select><button id="rule-add" className="button secondary" disabled={!canSave}>{editingRule?t.editRule:t.addRule}</button></div><p role="status" className="warn">{['ruleInvalid','ruleDuplicate'].includes(ruleFeedback)&&t[ruleFeedback]}</p></form></Modal>
             <p className="muted" role="status">{ruleFeedback&&t[ruleFeedback]}</p>
             <div className="filter-grid"><div><label htmlFor="rule-search">{t.searchRules}</label><input id="rule-search" value={ruleSearch} onChange={e=>{setRuleSearch(e.target.value);setRulePage(0);}} dir="ltr"/></div><div><label>{t.ruleAction}</label><MultiSelect id="rule-filter" label={t.ruleAction} values={ruleFilter} onChange={values=>{setRuleFilter(values);setRulePage(0);}} options={Object.entries(ruleKinds).map(([key,label])=>[key,t[label]])} allLabel={t.allTypes} selectedLabel={t.selectedTypes}/></div></div>
             <p className="muted">{filteredRules.length?num(pageIndex*pageSize+1)+'–'+num(Math.min(filteredRules.length,(pageIndex+1)*pageSize)):'0'} / {num(filteredRules.length)}</p>
-            <div className="table-wrap"><table><thead><tr><th scope="col">{t.ruleDomain}</th><th scope="col">{t.ruleAction}</th><th scope="col">{t.actions}</th></tr></thead><tbody>{filteredRules.slice(pageIndex*pageSize,(pageIndex+1)*pageSize).map(r=><tr key={r.kind+':'+r.value}><td dir="ltr">{r.value}</td><td>{t[ruleKinds[r.kind]]}</td><td><button type="button" className="button secondary" disabled={!canSave} onClick={()=>removeRule(r.kind,r.value)}>{t.removeRule}</button></td></tr>)}</tbody></table></div><div className="pagination"><button type="button" className="button secondary small-button" disabled={pageIndex===0} onClick={()=>setRulePage(pageIndex-1)}>{t.previous}</button><button type="button" className="button secondary small-button" disabled={(pageIndex+1)*pageSize>=filteredRules.length} onClick={()=>setRulePage(pageIndex+1)}>{t.next}</button></div>
+            <div className="table-wrap"><table><thead><tr><th scope="col">{t.ruleDomain}</th><th scope="col">{t.ruleAction}</th><th scope="col">{t.actions}</th></tr></thead><tbody>{filteredRules.slice(pageIndex*pageSize,(pageIndex+1)*pageSize).map(r=><tr key={r.kind+':'+r.value}><td dir="ltr">{r.value}</td><td>{t[ruleKinds[r.kind]]}</td><td><div className="actions"><button type="button" className="button secondary" disabled={!canSave} onClick={()=>{setEditingRule(r);setRuleType(r.kind);setRuleValue(r.value);setRuleModal(true);}}>{t.editRule}</button><button type="button" className="button secondary" disabled={!canSave} onClick={()=>askConfirm(t.removeRule+' '+r.value+'?',()=>removeRule(r.kind,r.value))}>{t.removeRule}</button></div></td></tr>)}</tbody></table></div><div className="pagination"><button type="button" className="button secondary small-button" disabled={pageIndex===0} onClick={()=>setRulePage(pageIndex-1)}>{t.previous}</button><button type="button" className="button secondary small-button" disabled={(pageIndex+1)*pageSize>=filteredRules.length} onClick={()=>setRulePage(pageIndex+1)}>{t.next}</button></div>
           </section>
-          <section className="panel"><h3>{t.policySaveTitle}</h3><p className="muted">{t.policySaveDetail}</p><form id="policyForm" onSubmit={e=>{e.preventDefault();if(!canSave||!window.confirm(t.confirmPolicy))return;modify('/policy','PUT',{revision:draft.revision,...policyPayload(draft)});}}>
+          <section className="panel"><h3>{t.policySaveTitle}</h3><p className="muted">{t.policySaveDetail}</p><form id="policyForm" onSubmit={e=>{e.preventDefault();if(!canSave)return;askConfirm(t.confirmPolicy,()=>modify('/policy','PUT',{revision:draft.revision,...policyPayload(draft)}));}}>
             <details id="bulk-editor"><summary>{t.bulkEdit}</summary><label htmlFor="domainRules">{t.domainsLabel}</label><textarea id="domainRules" rows={7} spellCheck={false} dir="ltr" value={draft.domains} disabled={writeDisabled} onChange={e=>setDraft(old=>({...old,domains:e.target.value,dirty:true}))}/>
             <label htmlFor="directRules">{t.directLabel}</label><textarea id="directRules" rows={5} spellCheck={false} dir="ltr" value={draft.directHosts} disabled={writeDisabled} onChange={e=>setDraft(old=>({...old,directHosts:e.target.value,dirty:true}))}/>
             <details id="advanced-rule-lists"><summary>{t.advancedLists}</summary>{ruleKeys.slice(1).filter(k=>k!=='directHosts').map(k=><div key={k}><label htmlFor={'bulk-'+k}>{t[ruleKinds[k]]}</label><textarea id={'bulk-'+k} rows={4} spellCheck={false} dir="ltr" value={draft[k]||''} disabled={writeDisabled} onChange={e=>setDraft(old=>({...old,[k]:e.target.value,dirty:true}))}/></div>)}</details>
-            </details><div className="draft-bar"><span className={draft.dirty?'warn':'muted'}>{draft.dirty?t.unsaved:t.noDraft}</span><div className="actions"><button className="button" id="policySubmit" disabled={!canSave}>{t.save}</button><button type="button" className="button secondary" id="resetRules" disabled={busy} onClick={()=>{if(!draft.dirty||window.confirm(t.discard)){setDraft(savedDraft(managed));setManageMessage('');}}}>{t.resetRules}</button></div></div>
+            </details><div className="draft-bar"><span className={draft.dirty?'warn':'muted'}>{draft.dirty?t.unsaved:t.noDraft}</span><div className="actions"><button className="button" id="policySubmit" disabled={!canSave}>{t.save}</button><button type="button" className="button secondary" id="resetRules" disabled={busy} onClick={()=>{const reset=()=>{setDraft(savedDraft(managed));setManageMessage('');};if(draft.dirty)askConfirm(t.discard,reset);else reset();}}>{t.resetRules}</button></div></div>
           </form></section>
           <section className="panel" aria-labelledby="preview-title">
             <h3 id="preview-title">{t.previewTitle}</h3><p className="muted">{t.previewDetail}</p>
@@ -290,13 +307,14 @@ export default function Admin() {
             {preview&&<div className="endpoint-grid" id="preview-result">{[['current',t.currentPolicy],['draft',t.draftPolicy]].map(([key,label])=><article className="panel" key={key}><p className="eyebrow">{label}</p><h3 id={'decision-'+key}>{decisionLabel(preview[key])}</h3><p>{winningRule(preview[key])}</p>{preview[key].match&&<p dir="ltr" className="muted">{preview[key].match}</p>}</article>)}</div>}
           </section>
           <section className="panel" aria-labelledby="history-title"><h3 id="history-title">{t.historyTitle}</h3><p className="muted">{t.historyDetail}</p>
-            {(managed.policyHistory||[]).length?<div className="row"><select id="history-revision" disabled={busy} aria-label={t.historyTitle} value={historyRevision} onChange={e=>setHistoryRevision(e.target.value)}><option value="">{t.pickRevision}</option>{[...managed.policyHistory].reverse().map(h=><option key={h.revision} value={h.revision}>#{h.revision} · {new Date(h.at).toLocaleString(language)} · {num(h.ruleCount)}</option>)}</select><button type="button" id="history-load" className="button secondary" disabled={writeDisabled||!historyRevision} onClick={loadHistory}>{t.loadHistory}</button></div>:<p className="muted">{t.noHistory}</p>}
+            {(managed.policyHistory||[]).length?<div className="row"><select id="history-revision" disabled={busy} aria-label={t.historyTitle} value={historyRevision} onChange={e=>setHistoryRevision(e.target.value)}><option value="">{t.pickRevision}</option>{[...managed.policyHistory].reverse().map(h=><option key={h.revision} value={h.revision}>#{h.revision} · {new Date(h.at).toLocaleString(language)} · {num(h.ruleCount)}</option>)}</select><button type="button" id="history-load" className="button secondary" disabled={writeDisabled||!historyRevision} onClick={()=>askConfirm((draft.dirty?t.discard+' ':'')+t.confirmHistory,loadHistory)}>{t.loadHistory}</button></div>:<p className="muted">{t.noHistory}</p>}
           </section>
           </div><section className="panel" hidden={section!=='audit'}><h3>{t.auditTitle}</h3><p className="muted">{t.auditDetail}</p>
           <ol id="auditEntries" className="audit">{[...managed.audit].reverse().map(event=><li key={event.revision}><span className="audit-revision" dir="ltr">#{event.revision}</span><span>{new Date(event.at).toLocaleString(language)}</span><strong>{t[event.action]||event.action}</strong>{event.deviceId&&<span dir="ltr">{event.deviceId}</span>}</li>)}</ol></section>
         </section>}
         </div></div>
       </div>}
+      <Modal id="confirm-modal" open={!!confirmation} title={t.confirmTitle} description={confirmation?.text||''} onClose={()=>setConfirmation(null)} closeLabel={t.close}><div className="actions modal-footer"><button type="button" className="button secondary" onClick={()=>setConfirmation(null)}>{t.close}</button><button type="button" id="confirm-submit" className="button" onClick={()=>{const run=confirmation?.run;setConfirmation(null);run?.();}}>{t.apply}</button></div></Modal>
       <Toast text={manageMessage?t[manageMessage]:message?t[message]:ruleFeedback?t[ruleFeedback]:''} kind={manageMessage==='saved'||ruleFeedback==='ruleDraft'?'success':manageMessage||message?'error':'info'} dismiss={t.close}/>
       <footer>{t.privacy} · <a href="/">{t.back}</a></footer>
     </main></>;

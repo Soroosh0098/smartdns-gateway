@@ -2,6 +2,7 @@ import Head from 'next/head';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, checkConnection } from '../lib/gateway';
 import { CopyButton, Header, useLanguage, Toast } from '../lib/components';
+import { ClientSharing } from '../lib/client-sharing';
 import { SetupGuide } from '../lib/setup-guide';
 import { portalTranslations } from '../lib/translations';
 
@@ -17,6 +18,7 @@ export default function Portal() {
   const [activation, setActivation] = useState(null);
   const [mode,setMode]=useState('renew');const [showCode,setShowCode]=useState(false);const [profile,setProfile]=useState(null);
   const [activationLease,setActivationLease]=useState(null);
+  const [personal,setPersonal]=useState(null),[personalError,setPersonalError]=useState(false);
   const [activating, setActivating] = useState(false);
   const probeRef = useRef(null), activateRef = useRef(null), accessRef = useRef(null);
   const refreshAccess = useCallback(async () => {
@@ -39,6 +41,14 @@ export default function Portal() {
   }, [refreshAccess]);
   useEffect(() => {
     const ctrl = new AbortController();
+    const fragment=window.location.hash;
+    if(fragment.startsWith('#client=')){
+      window.history.replaceState(null,'',window.location.pathname+window.location.search);
+      const code=fragment.slice(8);
+      if(/^[a-f0-9]{64}$/.test(code)){
+        api('/api/client/share',{method:'POST',body:{code},signal:ctrl.signal}).then(result=>{if(!ctrl.signal.aborted){setPersonal(result);setProfile(result.profile);}}).catch(()=>{if(!ctrl.signal.aborted)setPersonalError(true);});
+      }else setPersonalError(true);
+    }
     api('/api/config', { signal: ctrl.signal }).then(data => {
       if (!ctrl.signal.aborted) {
         if (typeof data.address !== 'string' || typeof data.hostname !== 'string') setConfigFailed(true);
@@ -46,7 +56,7 @@ export default function Portal() {
       }
     }).catch(() => { if (!ctrl.signal.aborted) setConfigFailed(true); });
     refreshAccess(); runProbe();
-    const hide=()=>{activateRef.current?.abort();setProfile(null);setActivationLease(null);setActivation(null);setActivating(false);setShowCode(false);const input=document.getElementById('code');if(input)input.value='';};window.addEventListener('pagehide',hide);
+    const hide=()=>{activateRef.current?.abort();setProfile(null);setPersonal(null);setPersonalError(false);setActivationLease(null);setActivation(null);setActivating(false);setShowCode(false);const input=document.getElementById('code');if(input)input.value='';};window.addEventListener('pagehide',hide);
     return () => { window.removeEventListener('pagehide',hide);ctrl.abort(); probeRef.current?.abort(); accessRef.current?.abort(); activateRef.current?.abort(); };
   }, [refreshAccess, runProbe]);
   async function activateNetwork(event) {
@@ -63,10 +73,18 @@ export default function Portal() {
       if (!ctrl.signal.aborted) setActivation(error.status === 429 ? 'activationRate' : error.status ? 'activationFailed' : 'networkError');
     } finally { if (!ctrl.signal.aborted) setActivating(false); }
   }
+  async function activatePersonal(){
+    const code=personal?.share?.codes?.activation;if(!code)return;
+    const ctrl=new AbortController();activateRef.current?.abort();activateRef.current=ctrl;setActivating(true);
+    try{const result=await api('/api/activate',{method:'POST',body:{code},signal:ctrl.signal});if(!ctrl.signal.aborted){setProfile(result.profile);setPersonal(old=>old?{...old,profile:result.profile}:old);setActivation('activationSuccess');refreshAccess();runProbe();}}
+    catch{if(!ctrl.signal.aborted)setActivation('activationFailed');}finally{if(!ctrl.signal.aborted)setActivating(false);}
+  }
   const stateClass = ['connected','systemConnected'].includes(probe) ? 'is-good' : ['checking','systemChecking','notDetected'].includes(probe) ? 'is-checking' : 'is-bad';
   return <><Head><title>SmartDNS Gateway | Connection check</title><meta name="description" content="Verify your private DNS connection." /></Head>
     <main className="shell portal portal-rich">
       <Header title={t.title} subtitle={t.subtitle} link={config?.primaryHostname&&config.primaryHostname!==config.hostname?'https://'+config.primaryHostname+'/admin.html':'/admin.html'} linkLabel={t.admin} language={language} toggle={toggle}/>
+      {personalError&&<section role="alert" className="panel warn">{t.personalUnavailable}</section>}
+      {personal&&<section className="panel personal-client" id="personal-client"><div className="section-heading"><div><p className="eyebrow">{t.personalKicker}</p><h2>{personal.profile.label||personal.profile.device}</h2><p className="muted">{t.personalHelp}</p></div><span className="badge">{personal.profile.expiresAt?new Date(personal.profile.expiresAt*1000).toLocaleString(language):t.noExpiry}</span></div><p>{personal.profile.active?t.profileActive:t.profileInactive}</p><div className="actions"><button type="button" id="personal-activate" className="button" onClick={activatePersonal} disabled={activating}>{t.activate}</button><button type="button" className="button secondary" onClick={()=>{setPersonal(null);setProfile(null);}}>{t.close}</button></div><ClientSharing share={personal.share} id={personal.profile.device} t={t} qr={false}/></section>}
       <div className="portal-intro"><p className="eyebrow">{t.workspaceKicker}</p><h2>{t.workspaceTitle}</h2><p>{t.workspaceDetail}</p></div><div className="portal-main-grid"><section className={'panel hero ' + stateClass} aria-labelledby="status">
         <p className="eyebrow">{t.connection}</p>
         <div className="status-ring" aria-hidden="true">{['connected','systemConnected'].includes(probe) ? '✓' : ['checking','systemChecking'].includes(probe) ? '…' : '!'}</div>

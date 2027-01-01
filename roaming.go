@@ -44,7 +44,7 @@ func (s *service) collectRoamingLocked(now time.Time) map[string]roamingGrant {
 		for id, until := range l.grants {
 			d, ok := s.devices[id]
 			p := s.devicePolicies[id]
-			if !ok || p.Disabled || !s.clientAddressAllowed(ip) || !now.Before(until) {
+			if !ok || p.Disabled || p.expired(now) || !s.clientAddressAllowed(ip) || !now.Before(until) {
 				continue
 			}
 			out[id] = roamingGrant{ID: id, IP: ip.String(), Until: until.Unix(), Fingerprint: grantFingerprint(d, p)}
@@ -151,7 +151,7 @@ func (s *service) restoreRoamingLocked(now time.Time) {
 		d, ok := s.devices[g.ID]
 		p := s.devicePolicies[g.ID]
 		until := time.Unix(g.Until, 0)
-		if !ok || p.Disabled || g.Fingerprint != grantFingerprint(d, p) || !now.Before(until) || until.After(now.Add(p.ttl(s.leaseTTL))) {
+		if !ok || p.Disabled || p.expired(now) || g.Fingerprint != grantFingerprint(d, p) || !now.Before(until) || until.After(p.capExpiry(now.Add(p.ttl(s.leaseTTL)))) {
 			continue
 		}
 		ip, _ := netip.ParseAddr(g.IP)

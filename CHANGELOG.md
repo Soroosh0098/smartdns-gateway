@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0-dev
+
+- Modal client create/edit/renew/revoke/rotate and policy confirmations.
+- Subscription duration or exact expiration, independently enforced for all grants and transports.
+- Explicit authenticated client credential reveal, individual bearer QR and private portal, PNG download/native share and labeled Telegram/plain copy. Old hash-only clients remain unchanged.
+- Recoverable new credentials use authenticated encryption derived from the independent private admin digest; protect environment and managed backups.
+
 ## Unreleased (0.16.0 development)
 
 - Exclusive validated Caddy candidate renderer for optional IPv6 and aliases.

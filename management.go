@@ -117,7 +117,7 @@ func prepareManaged(st managedState, portal string, admin [32]byte) (preparedSta
 			if a.DeviceID != "" {
 				return p, errors.New("invalid audit device")
 			}
-		case "add", "rotate", "revoke", "access":
+		case "add", "rotate", "revoke", "access", "renew":
 			if !validDeviceID(a.DeviceID) {
 				return p, errors.New("invalid audit device")
 			}
@@ -246,13 +246,20 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 		for _, d := range m.state.Devices {
 			ids = append(ids, d.ID)
 		}
-		access := m.state.Access
+		access := slices.Clone(m.state.Access)
+		shareable := []string{}
+		for i := range access {
+			if access[i].SealedCodes != "" {
+				shareable = append(shareable, access[i].ID)
+			}
+			access[i].SealedCodes = ""
+		}
 		if access == nil {
 			access = []deviceAccess{}
 		}
 		jsonReply(w, 200, map[string]any{"revision": m.state.Revision, "writeEnabled": m.writes, "domains": m.state.Domains, "directHosts": m.state.DirectHosts,
 			"relayHosts": emptyRuleList(m.state.RelayHosts), "directSuffixes": emptyRuleList(m.state.DirectSuffixes), "denyHosts": emptyRuleList(m.state.DenyHosts), "denySuffixes": emptyRuleList(m.state.DenySuffixes), "policyHistory": historySummaries(m.state.PolicyHistory),
-			"devices": ids, "audit": m.state.Audit, "access": access, "defaultLeaseSeconds": int64(s.leaseTTL.Seconds()), "roamingPersistent": s.roamingPath != ""})
+			"shareable": shareable, "devices": ids, "audit": m.state.Audit, "access": access, "defaultLeaseSeconds": int64(s.leaseTTL.Seconds()), "roamingPersistent": s.roamingPath != ""})
 		return
 	}
 	device := r.Method == "POST" && r.URL.Path == "/api/admin/management/device"
@@ -310,7 +317,7 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 		pos := slices.IndexFunc(next.Devices, func(d deviceEntry) bool { return d.ID == req.ID })
 		event.Action = req.Action
 		event.DeviceID = req.ID
-		if req.Action != "access" && req.Access != nil {
+		if req.Action != "access" && req.Action != "add" && req.Action != "renew" && req.Access != nil {
 			http.Error(w, "access settings require access action", 400)
 			return
 		}
@@ -326,22 +333,38 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 			if accessPos >= 0 {
 				previous = next.Access[accessPos]
 			}
-			static := strings.TrimSpace(a.StaticIP)
-			if static == s.ip.String() || (a.StaticUntil != 0 && a.StaticUntil <= now.Unix() && (static != previous.StaticIP || a.StaticUntil != previous.StaticUntil)) {
-				http.Error(w, "invalid static IP or expiry", 400)
+			p, err := editedAccess(previous, *a, event.Revision, now, s.ip.String(), false)
+			if err != nil {
+				http.Error(w, "invalid client access settings", 400)
 				return
 			}
-			generation := event.Revision
-			// A label-only edit is metadata, not an access change.
-			if a.Disabled == previous.Disabled && a.LeaseSeconds == previous.LeaseSeconds && static == previous.StaticIP && a.StaticUntil == previous.StaticUntil {
-				generation = previous.Generation
-			}
-			p := deviceAccess{ID: req.ID, Generation: generation, Label: a.Label, Disabled: a.Disabled, LeaseSeconds: a.LeaseSeconds, StaticIP: static, StaticUntil: a.StaticUntil}
 			if accessPos < 0 {
 				next.Access = append(next.Access, p)
 			} else {
 				next.Access[accessPos] = p
 			}
+		case "renew":
+			if pos < 0 || req.Access == nil || req.Access.DurationDays < 1 || req.Access.ExpiresAt != nil || req.Access.Label != "" || req.Access.Disabled || req.Access.LeaseSeconds != 0 || req.Access.StaticIP != "" || req.Access.StaticUntil != 0 {
+				http.Error(w, "invalid renewal", 400)
+				return
+			}
+			previous := deviceAccess{ID: req.ID}
+			if accessPos >= 0 {
+				previous = next.Access[accessPos]
+			}
+			if previous.ExpiresAt == 0 {
+				http.Error(w, "permanent client; edit expiry instead", 400)
+				return
+			}
+			expiry, err := clientExpiry(previous.ExpiresAt, *req.Access, now, true)
+			if err != nil {
+				http.Error(w, "invalid renewal", 400)
+				return
+			}
+			previous.ExpiresAt = expiry
+			// Extending a subscription does not invalidate already-active leases.
+			next.Access[accessPos] = previous
+
 		case "add", "rotate":
 			if (req.Action == "add" && (pos >= 0 || len(next.Devices) >= maxDevices)) || (req.Action == "rotate" && pos < 0) {
 				http.Error(w, "device conflict", 409)
@@ -371,6 +394,28 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			codes = &generatedCodes{ac, dc}
+			p := deviceAccess{ID: req.ID, Generation: event.Revision}
+			if accessPos >= 0 {
+				p = next.Access[accessPos]
+			}
+			if req.Action == "add" && req.Access != nil {
+				var err error
+				p, err = editedAccess(p, *req.Access, event.Revision, now, s.ip.String(), true)
+				if err != nil {
+					http.Error(w, "invalid client settings", 400)
+					return
+				}
+			}
+			p.SealedCodes, e = sealClientCodes(s.adminHash, req.ID, *codes)
+			if e != nil {
+				http.Error(w, "credential storage unavailable", 503)
+				return
+			}
+			if accessPos < 0 {
+				next.Access = append(next.Access, p)
+			} else {
+				next.Access[accessPos] = p
+			}
 		case "revoke":
 			if pos < 0 {
 				http.Error(w, "device conflict", 409)

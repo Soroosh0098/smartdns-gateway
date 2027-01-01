@@ -149,12 +149,13 @@ func (s *service) authenticateLocked(code string, doh bool) (string, bool) {
 	// Continue scanning after a match instead of leaking the match position.
 	matched := ""
 	valid := false
+	now := time.Now()
 	for id, device := range s.devices {
 		digest := device.activation
 		if doh {
 			digest = device.doh
 		}
-		if subtle.ConstantTimeCompare(hash[:], digest[:]) == 1 && !s.devicePolicies[id].Disabled {
+		if subtle.ConstantTimeCompare(hash[:], digest[:]) == 1 && !s.devicePolicies[id].Disabled && !s.devicePolicies[id].expired(now) {
 			matched = id
 			valid = true
 		}
@@ -227,7 +228,7 @@ func (s *service) activateCredential(ip netip.Addr, code string, doh bool) (auth
 	if static, _, active := p.staticGrant(now); active && static == ip {
 		return true, true
 	}
-	until := now.Add(p.ttl(s.leaseTTL))
+	until := p.capExpiry(now.Add(p.ttl(s.leaseTTL)))
 	if err := s.checkpointActivationLocked(id, ip, until, now); err != nil {
 		s.roamingCheckpointFailures++
 		// Do not log request-dependent failures individually. A healthy

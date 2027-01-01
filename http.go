@@ -49,6 +49,10 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case r.URL.Path == "/api/admin/management/client-share":
+		s.adminClientShare(w, r)
+	case r.Method == "POST" && r.URL.Path == "/api/client/share":
+		s.publicClientShare(w, r)
 	case r.URL.Path == "/api/admin/gateway" || r.URL.Path == "/api/admin/gateway/preview":
 		s.gatewaySettingsAPI(w, r)
 	case r.URL.Path == "/api/admin/session":

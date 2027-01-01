@@ -32,6 +32,7 @@ type clientProfile struct {
 	Active       bool   `json:"active"`
 	LeaseSeconds int64  `json:"leaseSeconds"`
 	Permanent    bool   `json:"permanent"`
+	ExpiresAt    int64  `json:"expiresAt,omitempty"`
 }
 
 // Exposes only the authenticated activation credential's grant on the
@@ -44,7 +45,7 @@ func (s *service) clientProfile(ip netip.Addr, code string) (clientProfile, bool
 		return clientProfile{}, false
 	}
 	p := s.devicePolicies[id]
-	result := clientProfile{Device: id, Label: p.Label, Mode: "device"}
+	result := clientProfile{Device: id, Label: p.Label, Mode: "device", ExpiresAt: p.ExpiresAt}
 	if id == legacyDevice {
 		result.Mode = "legacy"
 	}
