@@ -114,6 +114,9 @@ func (p policyIndex) decide(name, portal string) policyDecision {
 }
 
 func (s *service) decide(name string) policyDecision {
+	if s.protectedHost(name) {
+		return policyDecision{Action: "protected", RuleType: "gateway"}
+	}
 	s.domainMu.RLock()
 	defer s.domainMu.RUnlock()
 	return s.ruleIndex.decide(name, s.domain)

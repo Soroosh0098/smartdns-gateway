@@ -64,14 +64,16 @@ The automated fixture uses real UDP/TCP/DoT with a locally generated trust root,
 Use an individual device's separate DoH code in the placeholder only on the device; never put the actual URL into issue reports, screenshots, example profiles or public documentation.
 
 
-## IPv6 compatibility scope
+## Optional IPv6 and alias connectivity (0.15 preview)
 
-This release intentionally uses a single public IPv4 listener and permits
-only explicit public IPv4 static grants and relay destinations. Ordinary
-direct DNS can return upstream IPv6 records, but selected synthetic relay
-answers do not advertise a new IPv6 endpoint. Do not configure an AAAA
-record for the service until an audited IPv6 listener, IPv6 public-destination
-and SSRF controls, firewall and lease behavior have been tested end to end.
-NAT64/DNS64, IPv6-only networks, CGNAT and application-specific transports
-must be tested separately. The cross-platform diagnostic tests explicit IPv4
-UDP/TCP/DoT/DoH; they do not establish native dual-stack support.
+The default remains an IPv4-only listener. Operators may explicitly stage
+the assigned global IPv6 listener and additional validated client hostnames,
+using the candidate Caddy renderer and the migration checklist in
+[architecture](architecture.md). Static grants remain IPv4-only; roaming
+grants are exact address-scoped. The relay outbound destination checks remain
+public IPv4-only. The client tool accepts the explicit IPv4 or IPv6 endpoint
+and verifies the portal's reported identity, including address family.
+Do not publish AAAA records or aliases before verifying listener, firewall,
+certificate, authenticated DNS and unactivated negative controls. Physical
+mobile, NAT64/DNS64, CGNAT, IPv6-only application behavior, and unrelated
+upstream application access remain separate from loopback fixture results.

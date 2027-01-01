@@ -130,13 +130,18 @@ func (c *checker) jsonRequest(method, path string, out any) error {
 }
 func (c *checker) verifyGateway() (*bool, error) {
 	var cfg struct {
-		Hostname string `json:"hostname"`
-		Address  string `json:"address"`
+		Hostname    string `json:"hostname"`
+		Address     string `json:"address"`
+		AddressIPv6 string `json:"addressIPv6"`
 	}
 	if e := c.jsonRequest("GET", "/api/config", &cfg); e != nil {
 		return nil, e
 	}
-	if cfg.Hostname != c.cfg.host || cfg.Address != c.cfg.ip {
+	target := cfg.Address
+	if ip, e := netip.ParseAddr(c.cfg.ip); e == nil && ip.Is6() {
+		target = cfg.AddressIPv6
+	}
+	if cfg.Hostname != c.cfg.host || target != c.cfg.ip {
 		return nil, errors.New("gateway identity does not match the requested hostname/IP")
 	}
 	var access struct {
@@ -276,8 +281,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 	}
 	*host = strings.ToLower(strings.TrimSuffix(*host, "."))
 	addr, e := netip.ParseAddr(*ip)
-	if fs.NArg() != 0 || !validHost(*host) || e != nil || !addr.Is4() || *timeout < time.Second || *timeout > 20*time.Second {
-		fmt.Fprintln(errOut, "Require -host DNS hostname, -ip IPv4 address and timeout 1s–20s.")
+	if fs.NArg() != 0 || !validHost(*host) || e != nil || addr.Is4In6() || addr.Zone() != "" || *timeout < time.Second || *timeout > 20*time.Second {
+		fmt.Fprintln(errOut, "Require -host DNS hostname, -ip IPv4 or IPv6 address and timeout 1s–20s.")
 		return 2
 	}
 	modes := strings.Split(*transports, ",")

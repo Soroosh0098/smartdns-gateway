@@ -5,6 +5,7 @@ import { CopyButton, Header, useLanguage, GatewayMark, Modal, MultiSelect, Toast
 import { adminTranslations } from '../lib/translations';
 import { GatewaySettings } from '../lib/gateway-settings';
 import { Operations } from '../lib/operations';
+import { Reliability } from '../lib/reliability';
 
 const ruleKinds={domains:'relaySuffix',relayHosts:'relayExact',directHosts:'directExact',directSuffixes:'directSuffix',denyHosts:'denyExact',denySuffixes:'denySuffix'};
 const ruleKeys=Object.keys(ruleKinds);
@@ -46,6 +47,7 @@ export default function Admin() {
   const [language,toggle] = useLanguage();
   const t = adminTranslations[language];
   const [section,setSection]=useState('overview');
+  const [samples,setSamples]=useState([]),[liveSampling,setLiveSampling]=useState(false);
   const [deviceModal,setDeviceModal]=useState(false),[ruleModal,setRuleModal]=useState(false),[deviceSearch,setDeviceSearch]=useState(''),[accessSearch,setAccessSearch]=useState(''),[showSecret,setShowSecret]=useState(false);
   const sectionsReady=useRef(false);
   const [status,setStatus] = useState(null), [managed,setManaged] = useState(null);
@@ -64,7 +66,7 @@ export default function Admin() {
   useEffect(()=>{setPreview(null);setPreviewMessage('');},[managed?.revision,draft.revision,draft.domains,draft.directHosts,draft.relayHosts,draft.directSuffixes,draft.denyHosts,draft.denySuffixes,previewHost]);
   const clearPrivate = useCallback(() => {
     operation.current?.abort(); operation.current = null;
-    sectionsReady.current=false;setSection('overview');lastStatus.current=null;setPreviousStatus(null);setRuleFilter([]);setRulePage(0);setDeviceModal(false);setRuleModal(false);setDeviceSearch('');setAccessSearch('');setShowSecret(false);setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setBusy(false); setConflicted(false);
+    sectionsReady.current=false;setSection('overview');setSamples([]);setLiveSampling(false);lastStatus.current=null;setPreviousStatus(null);setRuleFilter([]);setRulePage(0);setDeviceModal(false);setRuleModal(false);setDeviceSearch('');setAccessSearch('');setShowSecret(false);setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setBusy(false); setConflicted(false);
     setDeviceId(''); setDeviceAction('add'); setMessage(''); setManageMessage(''); setUpdated(null);setRuleType('domains');setRuleValue('');setRuleSearch('');setRuleFeedback('');setAccessDraft({...emptyAccess});setPreviewHost('');setPreview(null);setPreviewMessage('');setHistoryRevision('');
   }, []);
   // Refreshes and navigation use the opaque cookie; only sensitive one-time
@@ -106,7 +108,7 @@ export default function Admin() {
       const allowed=['overview','devices','gateway','diagnostics','operations',...(nextManaged?['policies','audit']:[])];
       setSection(allowed.includes(requested)?requested:'overview');sectionsReady.current=true;
     }else if(!nextManaged){setSection(old=>['policies','audit'].includes(old)?'overview':old);}
-    setPreviousStatus(lastStatus.current);lastStatus.current=nextStatus;setStatus(nextStatus);setManaged(nextManaged);setUpdated(new Date());setConflicted(false);
+    setPreviousStatus(lastStatus.current);lastStatus.current=nextStatus;setSamples(old=>{const tail=old.at(-1);if(tail?.sampledAt===nextStatus.sampledAt)return old;return [...(tail&&tail.startedAt!==nextStatus.startedAt?[]:old),nextStatus].slice(-60);});setStatus(nextStatus);setManaged(nextManaged);setUpdated(new Date());setConflicted(false);
     setDraft(old=>!nextManaged||resetDraft||!old.dirty?savedDraft(nextManaged):old);
     if(!nextManaged){setManageMessage('');setCodes(null);}
     setMessage('');
@@ -127,6 +129,11 @@ export default function Admin() {
     catch(error){if(current(ctrl)){if(error.status===401){clearPrivate();setMessage('sessionExpired');}else{setConflicted(true);setManageMessage('manageFailed');}}}
     finally{finish(ctrl);}
   }
+  useEffect(()=>{
+    if(!liveSampling||!status||!['diagnostics','operations'].includes(section)||busy)return;
+    const timer=setInterval(()=>{if(!document.hidden)refresh();},15000);
+    return ()=>clearInterval(timer);
+  },[liveSampling,section,busy,updated]);
   async function modify(path,method,payload) {
     if(!managed?.writeEnabled||conflicted)return;
     const ctrl=begin();if(!ctrl)return;setCodes(null);setManageMessage('');
@@ -214,7 +221,7 @@ export default function Admin() {
   function winningRule(d){return t['winner_'+d.ruleType]||d.ruleType;}
   const num=n=>new Intl.NumberFormat(language).format(n);
   const navSections=[['overview','01'],['devices','02'],...(managed?[['policies','03']]:[]),['gateway','04'],['diagnostics','05'],['operations','06'],...(managed?[['audit','07']]:[])];
-  const navigate=id=>{setDeviceModal(false);setRuleModal(false);setSection(id);window.history.replaceState(null,'','#'+id);};
+  const navigate=id=>{if(!['diagnostics','operations'].includes(id))setLiveSampling(false);setDeviceModal(false);setRuleModal(false);setSection(id);window.history.replaceState(null,'','#'+id);};
   return <><Head><title>SmartDNS Gateway | Administration</title><meta name="description" content="Private resolver administration."/></Head>
     <main className="shell admin">
       <Header title={t.title} subtitle={t.subtitle} link="/" linkLabel={t.portal} language={language} toggle={toggle}/>
@@ -226,8 +233,8 @@ export default function Admin() {
           <aside className="admin-sidebar"><p className="eyebrow">{t.workspace}</p><nav aria-label={t.workspace} className="section-nav">{navSections.map(([id,n])=><button type="button" className={'section-link '+(section===id?'selected':'')} key={id} id={'nav-'+id} aria-current={section===id?'page':undefined} onClick={()=>navigate(id)}><span className="nav-number" aria-hidden="true">{n}</span><span>{t['nav_'+id]}{id==='policies'&&draft.dirty&&<span className="nav-dot" aria-label={t.unsaved}>●</span>}</span></button>)}</nav><div className="sidebar-info"><span className="eyebrow">{t.security}</span><p>{t.sidebarDetail}</p></div></aside>
           <div className="admin-content"><div className="page-intro"><p className="eyebrow">{t.workspace} / {t['nav_'+section]}</p><h2>{t['nav_'+section]}</h2><p>{t['desc_'+section]}</p></div><Tutorial title={t.sectionGuide} steps={t.sectionGuides[section]||t.sectionGuides.overview}/>
           {section==='overview'&&<><Metrics status={status} t={t} language={language}/><section className="panel overview-summary"><h3>{t.quickActions}</h3><div className="quick-grid">{navSections.filter(([id])=>id!=='overview').map(([id])=><button type="button" className="quick-link" key={id} onClick={()=>{navigate(id);requestAnimationFrame(()=>document.getElementById('nav-'+id)?.focus());}}><strong>{t['nav_'+id]}</strong><span>{t['desc_'+id]}</span><span aria-hidden="true" className="quick-arrow">→</span></button>)}</div></section></>}
-          {section==='diagnostics'&&<><Metrics status={status} t={t} language={language} diagnostics/><section className="panel"><h3>{t.diagnosticsNoteTitle}</h3><p className="muted">{t.diagnosticsNote}</p></section></>}
-          {section==='operations'&&<Operations status={status} previous={previousStatus} t={t} language={language} managed={managed}/>}
+          {section==='diagnostics'&&<><Reliability status={status} samples={samples} live={liveSampling} setLive={setLiveSampling} t={t} language={language}/><Metrics status={status} t={t} language={language} diagnostics/><section className="panel"><h3>{t.diagnosticsNoteTitle}</h3><p className="muted">{t.diagnosticsNote}</p></section></>}
+          {section==='operations'&&<><Reliability status={status} samples={samples} live={liveSampling} setLive={setLiveSampling} t={t} language={language}/><Operations status={status} previous={previousStatus} t={t} language={language} managed={managed}/></>}
           {section==='gateway'&&<GatewaySettings t={t} language={language} managed={managed} updated={updated} onUnauthorized={()=>{clearPrivate();setMessage('sessionExpired');}}/>}
         <div hidden={section!=='devices'}><Devices status={status} managed={managed} t={t} language={language} writeDisabled={writeDisabled} search={deviceSearch} onSearch={setDeviceSearch} onSelect={id=>{setDeviceId(id);setDeviceAction('rotate');selectAccess(id);document.getElementById('access-device')?.focus();}}/></div>
         {managed&&<section className="management" id="management" hidden={!["devices","policies","audit"].includes(section)}>

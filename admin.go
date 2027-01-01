@@ -48,34 +48,36 @@ type cacheStatus struct {
 	EstimatedBytes int    `json:"estimatedBytes"`
 }
 type adminStatus struct {
-	Version                   string        `json:"version"`
-	StartedAt                 time.Time     `json:"startedAt"`
-	SampledAt                 time.Time     `json:"sampledAt"`
-	HeapBytes                 uint64        `json:"heapBytes"`
-	RuntimeMemoryBytes        uint64        `json:"runtimeMemoryBytes"`
-	Goroutines                uint64        `json:"goroutines"`
-	Uptime                    int64         `json:"uptime"`
-	DeviceMode                bool          `json:"deviceMode"`
-	Devices                   []adminDevice `json:"devices"`
-	ActiveNetworks            int           `json:"activeNetworks"`
-	ActiveRelays              int           `json:"activeRelays"`
-	DomainRules               int           `json:"domainRules"`
-	PolicyRules               int           `json:"policyRules"`
-	DenyRules                 int           `json:"denyRules"`
-	UpstreamMode              string        `json:"upstreamMode"`
-	UpstreamCount             int           `json:"upstreamCount"`
-	Queries                   uint64        `json:"queries"`
-	UpstreamAttempts          uint64        `json:"upstreamAttempts"`
-	UpstreamSuccesses         uint64        `json:"upstreamSuccesses"`
-	UpstreamFailures          uint64        `json:"upstreamFailures"`
-	Cache                     cacheStatus   `json:"cache"`
-	HTTPRateLimited           uint64        `json:"httpRateLimited"`
-	ProbeRateLimited          uint64        `json:"probeRateLimited"`
-	ActivationRateLimited     uint64        `json:"activationRateLimited"`
-	RoamingPersistent         bool          `json:"roamingPersistent"`
-	RoamingRestored           int           `json:"roamingRestored"`
-	RoamingCheckpointFailures uint64        `json:"roamingCheckpointFailures"`
-	RoamingLastCheckpoint     *time.Time    `json:"roamingLastCheckpoint,omitempty"`
+	Version                   string             `json:"version"`
+	StartedAt                 time.Time          `json:"startedAt"`
+	SampledAt                 time.Time          `json:"sampledAt"`
+	HeapBytes                 uint64             `json:"heapBytes"`
+	RuntimeMemoryBytes        uint64             `json:"runtimeMemoryBytes"`
+	Goroutines                uint64             `json:"goroutines"`
+	Uptime                    int64              `json:"uptime"`
+	DeviceMode                bool               `json:"deviceMode"`
+	Devices                   []adminDevice      `json:"devices"`
+	ActiveNetworks            int                `json:"activeNetworks"`
+	ActiveRelays              int                `json:"activeRelays"`
+	DomainRules               int                `json:"domainRules"`
+	PolicyRules               int                `json:"policyRules"`
+	DenyRules                 int                `json:"denyRules"`
+	UpstreamMode              string             `json:"upstreamMode"`
+	UpstreamCount             int                `json:"upstreamCount"`
+	UpstreamHealth            []upstreamSnapshot `json:"upstreamHealth"`
+	Certificate               certificateSummary `json:"certificate"`
+	Queries                   uint64             `json:"queries"`
+	UpstreamAttempts          uint64             `json:"upstreamAttempts"`
+	UpstreamSuccesses         uint64             `json:"upstreamSuccesses"`
+	UpstreamFailures          uint64             `json:"upstreamFailures"`
+	Cache                     cacheStatus        `json:"cache"`
+	HTTPRateLimited           uint64             `json:"httpRateLimited"`
+	ProbeRateLimited          uint64             `json:"probeRateLimited"`
+	ActivationRateLimited     uint64             `json:"activationRateLimited"`
+	RoamingPersistent         bool               `json:"roamingPersistent"`
+	RoamingRestored           int                `json:"roamingRestored"`
+	RoamingCheckpointFailures uint64             `json:"roamingCheckpointFailures"`
+	RoamingLastCheckpoint     *time.Time         `json:"roamingLastCheckpoint,omitempty"`
 }
 
 func (s *service) adminStatus(now time.Time) adminStatus {
@@ -96,6 +98,9 @@ func (s *service) adminStatus(now time.Time) adminStatus {
 	if runtimeSamples[3].Value.Kind() == metrics.KindUint64 {
 		x.Goroutines = runtimeSamples[3].Value.Uint64()
 	}
+	x.UpstreamHealth = s.upstreamSnapshots()
+	cert, _ := s.certCache.get(now, s.domain, s.loadCertificate)
+	x.Certificate = summarizeCertificate(cert, s.domain, now)
 	x.HTTPRateLimited = s.httpRateLimited.Load()
 	x.ProbeRateLimited = s.probeRateLimited.Load()
 	x.ActivationRateLimited = s.activationRateLimited.Load()

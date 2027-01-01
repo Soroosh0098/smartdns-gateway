@@ -16,6 +16,8 @@ type config struct {
 	persistRoaming          bool
 	customCertificate       bool
 	ip                      netip.Addr
+	ip6                     netip.Addr
+	aliases                 []string
 	domain                  string
 	activationHash, dohHash [32]byte
 	adminHash               [32]byte
@@ -64,12 +66,24 @@ func loadConfig(get func(string) string) (config, error) {
 	if !validHostname(c.domain) || publicSuffix(c.domain) {
 		return c, errors.New("PUBLIC_HOSTNAME must be a DNS hostname")
 	}
+	if v := get("PUBLIC_IPV6"); v != "" {
+		c.ip6, err = netip.ParseAddr(v)
+		if err != nil || !publicIPv6(c.ip6) {
+			return c, errors.New("PUBLIC_IPV6 must be an explicitly enabled global IPv6 address")
+		}
+	}
+	c.aliases, err = parseAliases(get("PUBLIC_ALIASES"), c.domain)
+	if err != nil {
+		return c, err
+	}
 	switch get("CERTIFICATE_MODE") {
 	case "", "automatic":
 	case "custom":
 		c.customCertificate = true
-		if _, err := verifyCertificatePair(customCertPath, customKeyPath, c.domain, nil, time.Now()); err != nil {
-			return c, errors.New("custom certificate preflight failed")
+		for _, host := range append([]string{c.domain}, c.aliases...) {
+			if _, err := verifyCertificatePair(customCertPath, customKeyPath, host, nil, time.Now()); err != nil {
+				return c, errors.New("custom certificate preflight failed")
+			}
 		}
 	default:
 		return c, errors.New("CERTIFICATE_MODE must be automatic or custom")
@@ -94,6 +108,9 @@ func loadConfig(get func(string) string) (config, error) {
 		p, e := readManaged(managedPath, c.domain, c.adminHash)
 		if e != nil {
 			return c, errors.New("invalid managed state")
+		}
+		if e = validateAliasPolicy(c.aliases, p.state.ruleSet(), p.state.PolicyHistory, p.state.Revision); e != nil {
+			return c, e
 		}
 		c.devices = p.devices
 		c.directHosts = p.direct

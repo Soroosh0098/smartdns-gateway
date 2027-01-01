@@ -44,7 +44,7 @@ func (s *service) collectRoamingLocked(now time.Time) map[string]roamingGrant {
 		for id, until := range l.grants {
 			d, ok := s.devices[id]
 			p := s.devicePolicies[id]
-			if !ok || p.Disabled || !publicIP(ip) || ip == s.ip || !now.Before(until) {
+			if !ok || p.Disabled || !s.clientAddressAllowed(ip) || !now.Before(until) {
 				continue
 			}
 			out[id] = roamingGrant{ID: id, IP: ip.String(), Until: until.Unix(), Fingerprint: grantFingerprint(d, p)}
@@ -140,7 +140,7 @@ func (s *service) restoreRoamingLocked(now time.Time) {
 		}
 		seen[g.ID] = true
 		ip, err := netip.ParseAddr(g.IP)
-		if err != nil || !ip.Is4() || !publicIP(ip) || ip == s.ip || g.Until <= 0 || g.Until > maxStaticExpiry {
+		if err != nil || !s.clientAddressAllowed(ip) || g.Until <= 0 || g.Until > maxStaticExpiry {
 			appLog.Print("roaming checkpoint ignored; invalid address or expiry")
 			return
 		}

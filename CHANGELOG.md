@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased (0.12.0 development)
+## Unreleased (0.16.0 development)
+
+- Exclusive validated Caddy candidate renderer for optional IPv6 and aliases.
+- Explicit commit-gated signed preview distribution, multi-architecture GHCR scratch images, verified fresh-install and upgrade-stage commands.
+
+## 0.15.0 development
+
+- Explicit opt-in IPv6 listener and address-scoped roaming, source-family synthetic answers, and operator-controlled additional client gateway hostnames. Primary-only admin; unchanged IPv4 default.
+- 0.14 skipped by owner direction.
+
+## 0.13.0 development
+
+- Bounded opt-in live sampling and charts, per-upstream failover counters, certificate expiry warnings.
+- Isolated encrypted backup daemon with authenticated retention and restart deduplication.
+
+## 0.12.0 development
 
 - Rich responsive client and administrator workspace, original gateway mark and local favicon, theme control, modal forms, searchable and multiselect controls, scoped feedback and contextual tutorials.
 - Device-scoped read-only access checks, public-URL-only onboarding QR, carefully scoped platform setup guides and explicit renew action. No code in URLs or browser storage.

@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -18,7 +21,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-const version = "0.12.0-dev"
+const version = "0.16.0-dev"
 
 var appLog = log.New(os.Stderr, "smartdns: ", log.LstdFlags)
 
@@ -30,7 +33,14 @@ func configuredDomains(cfg config) ([]string, error) {
 	if e != nil {
 		return nil, errors.New("domain catalog unreadable")
 	}
-	return parseDomains(raw, cfg.domain)
+	domains, e := parseDomains(raw, cfg.domain)
+	if e != nil {
+		return nil, e
+	}
+	if e = validateAliasPolicy(cfg.aliases, policySet{Domains: domains, DirectHosts: slices.Sorted(maps.Keys(cfg.directHosts))}, nil, 1); e != nil {
+		return nil, e
+	}
+	return domains, nil
 }
 
 func run() error {
@@ -102,43 +112,53 @@ func run() error {
 	}()
 	// Public 443 passes the status hostname to Caddy and only authorized SNI to selected upstreams.
 	p := &tcpproxy.Proxy{ListenFunc: boundedListen}
-	addr := net.JoinHostPort(ip.String(), "443")
-	p.AddSNIRoute(addr, s.domain, portalTarget{&tcpproxy.DialProxy{Addr: "127.0.0.1:443", ProxyProtocolVersion: 1, DialTimeout: 3 * time.Second, OnDialError: func(c net.Conn, _ error) { _ = c.Close() }}})
-	p.AddSNIRouteFunc(addr, func(_ context.Context, name string) (tcpproxy.Target, bool) {
-		name = canonical(name)
-		if !s.selected(name) {
-			return nil, false
+	publicAddrs := []netip.Addr{ip}
+	if cfg.ip6.IsValid() {
+		publicAddrs = append(publicAddrs, cfg.ip6)
+	}
+	for _, publicAddr := range publicAddrs {
+		addr := net.JoinHostPort(publicAddr.String(), "443")
+		for _, host := range s.portalHosts() {
+			p.AddSNIRoute(addr, host, portalTarget{&tcpproxy.DialProxy{Addr: "127.0.0.1:443", ProxyProtocolVersion: 1, DialTimeout: 3 * time.Second, OnDialError: func(c net.Conn, _ error) { _ = c.Close() }}})
 		}
-		return gatedTarget{s: s, target: &tcpproxy.DialProxy{Addr: net.JoinHostPort(name, "443"), DialTimeout: 6 * time.Second, DialContext: s.dialPublic, OnDialError: func(c net.Conn, _ error) { _ = c.Close() }}}, true
-	})
+		p.AddSNIRouteFunc(addr, func(_ context.Context, name string) (tcpproxy.Target, bool) {
+			name = canonical(name)
+			if !s.selected(name) {
+				return nil, false
+			}
+			return gatedTarget{s: s, target: &tcpproxy.DialProxy{Addr: net.JoinHostPort(name, "443"), DialTimeout: 6 * time.Second, DialContext: s.dialPublic, OnDialError: func(c net.Conn, _ error) { _ = c.Close() }}}, true
+		})
+	}
 	if e := p.Start(); e != nil {
 		return e
 	}
 	defer p.Close()
-	errCh := make(chan error, 5)
-	for _, network := range []string{"udp", "tcp", "tcp-tls"} {
-		port := "53"
-		var tlsc *tls.Config
-		if network == "tcp-tls" {
-			port = "853"
-			tlsc = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: s.getCertificate}
-		}
-		srv := &dns.Server{Addr: net.JoinHostPort(ip.String(), port), Net: network, Handler: s, TLSConfig: tlsc, ReadTimeout: 4 * time.Second, WriteTimeout: 5 * time.Second, MaxTCPQueries: 128, UDPSize: 1232}
-		if network == "udp" {
-			go func() { errCh <- srv.ListenAndServe() }()
-		} else {
-			// Bound accepted TCP/DoT connections before reading or TLS handshakes.
-			l, e := boundedListenLimit("tcp", srv.Addr, 128)
-			if e != nil {
-				return e
+	errCh := make(chan error, 12)
+	for _, publicAddr := range publicAddrs {
+		for _, network := range []string{"udp", "tcp", "tcp-tls"} {
+			port := "53"
+			var tlsc *tls.Config
+			if network == "tcp-tls" {
+				port = "853"
+				tlsc = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: s.getCertificate}
 			}
-			defer l.Close()
-			if tlsc != nil {
-				srv.Listener = tls.NewListener(l, tlsc)
+			srv := &dns.Server{Addr: net.JoinHostPort(publicAddr.String(), port), Net: network, Handler: s, TLSConfig: tlsc, ReadTimeout: 4 * time.Second, WriteTimeout: 5 * time.Second, MaxTCPQueries: 128, UDPSize: 1232}
+			if network == "udp" {
+				go func() { errCh <- srv.ListenAndServe() }()
 			} else {
-				srv.Listener = l
+				// Bound accepted TCP/DoT connections before reading or TLS handshakes.
+				l, e := boundedListenLimit("tcp", srv.Addr, 128)
+				if e != nil {
+					return e
+				}
+				defer l.Close()
+				if tlsc != nil {
+					srv.Listener = tls.NewListener(l, tlsc)
+				} else {
+					srv.Listener = l
+				}
+				go func() { errCh <- srv.ActivateAndServe() }()
 			}
-			go func() { errCh <- srv.ActivateAndServe() }()
 		}
 	}
 	hserver := &http.Server{Addr: "127.0.0.1:8081", Handler: http.HandlerFunc(s.api), ErrorLog: log.New(io.Discard, "", 0), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
@@ -181,8 +201,18 @@ func main() {
 				appLog.Fatal(err)
 			}
 			return
+		case "backup-daemon":
+			if err := backupDaemon(os.Args[2:], os.Getenv, os.Stdout); err != nil {
+				appLog.Fatal(err)
+			}
+			return
 		case "recovery-keygen", "recovery-seal", "recovery-verify", "recovery-prepare":
 			if err := recoveryOps(os.Args[1:], os.Getenv, os.Stdout); err != nil {
+				appLog.Fatal(err)
+			}
+			return
+		case "gateway-render-caddy":
+			if err := caddyPlanCLI(os.Args[2:], os.Getenv, os.Stdout); err != nil {
 				appLog.Fatal(err)
 			}
 			return
@@ -205,7 +235,7 @@ func main() {
 			fmt.Println("configuration valid")
 			return
 		default:
-			appLog.Fatal("usage: smartdns-gateway [version|check-config|gateway-check|recovery-keygen|recovery-seal|recovery-verify|recovery-prepare|device-add|device-revoke|device-list|admin-token|management-init|management-import|management-import-legacy|management-validate|management-backup|management-restore]")
+			appLog.Fatal("usage: smartdns-gateway [version|check-config|gateway-check|gateway-render-caddy|backup-daemon|recovery-keygen|recovery-seal|recovery-verify|recovery-prepare|device-add|device-revoke|device-list|admin-token|management-init|management-import|management-import-legacy|management-validate|management-backup|management-restore]")
 		}
 	}
 	if e := run(); e != nil {

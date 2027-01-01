@@ -74,3 +74,45 @@ gh attestation verify smartdns-gateway-dev-linux-amd64.tar.gz --repo OWNER/REPO 
 See [GitHub artifact attestation documentation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
 A verified development artifact establishes build provenance, not a stable
 release certification, independent security review or native-device testing.
+
+## Development distribution (0.16)
+
+An explicitly marked trusted main commit (`[publish-preview]` in the commit
+message) can publish a prerelease after test, native transport fixtures,
+archive inventory and provenance jobs pass. The publishing job verifies
+the signed exact archive inventory again before staging the native server
+packages. It builds scratch amd64 and arm64 resolver images from the externally
+compiled binaries, not a Go/Node Docker build. The GHCR OCI index is verified
+to contain both Linux architectures, attested, and verified before the
+GitHub **prerelease** is created. The prerelease assets are the eight verified
+archives, checksums, manifest and exact OCI digest. No live .env, managed
+state, keys or active domain catalog is included. Registry visibility is
+controlled separately by GitHub; use immutable digests rather than mutable tags.
+The job uses signing/publishing permissions only on explicitly marked main
+commits. A failed gate does not promote a release or overwrite an existing one.
+
+For a new dedicated host, obtain a trusted previously built verifier or clone
+and independently verify the **exact** source commit first. Verify artifact
+provenance using its official CI run, then prepare a new managed installation:
+
+```sh
+SMARTDNS_RELEASE_VERIFIER=/trusted/smartdns-release-linux sh scripts/install-verified.sh ARCHIVE TRUSTED_SHA FULL_COMMIT NEW_DIRECTORY PUBLIC_IPV4 HOSTNAME
+```
+
+This one command verifies, stages and generates a new private admin code and
+empty managed configuration without starting a service. Add `--start` only
+for a fresh dedicated host after configuring DNS and firewall; the installer
+refuses an existing Compose project or local runtime tag. Retrieve
+credentials.txt privately and add devices in the admin panel only after real
+HTTPS/DoT and access checks succeed. Never run this as an upgrade installer.
+
+For existing installations:
+
+```sh
+SMARTDNS_RELEASE_VERIFIER=/trusted/smartdns-release-linux sh scripts/stage-upgrade.sh ARCHIVE TRUSTED_SHA FULL_COMMIT NEW_STAGE
+```
+
+This validates the archive and builds a separately tagged candidate using
+the verified prebuilt binary only. It never writes to the live state, tags
+the live image or restarts services. Use the exact predecessor/state
+compatibility and rollback procedure before switching.

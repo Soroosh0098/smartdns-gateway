@@ -14,7 +14,10 @@ func makeService(cfg config, domains []string) *service {
 	if cfg.management != nil {
 		domains = cfg.management.state.Domains
 	}
-	s := &service{management: cfg.management, customCertificate: cfg.customCertificate, ip: cfg.ip, hash: cfg.activationHash, dohHash: cfg.dohHash, domain: cfg.domain, leaseTTL: cfg.leaseTTL, domains: append([]string(nil), domains...), directHosts: maps.Clone(cfg.directHosts), leases: make(map[netip.Addr]*lease), probes: make(map[string]probe), dnsSlots: make(chan struct{}, 64), proxySlots: make(chan struct{}, 128), devices: maps.Clone(cfg.devices), relayConns: make(map[netip.Addr]map[net.Conn]struct{}), upstreams: cfg.upstreams, cache: newDNSCache(cfg.cacheSize, cfg.cacheTTL), adminHash: cfg.adminHash, started: time.Now()}
+	s := &service{management: cfg.management, customCertificate: cfg.customCertificate, ip: cfg.ip, ip6: cfg.ip6, aliases: slices.Clone(cfg.aliases), aliasCertCaches: map[string]*certificateCache{}, hash: cfg.activationHash, dohHash: cfg.dohHash, domain: cfg.domain, leaseTTL: cfg.leaseTTL, domains: append([]string(nil), domains...), directHosts: maps.Clone(cfg.directHosts), leases: make(map[netip.Addr]*lease), probes: make(map[string]probe), dnsSlots: make(chan struct{}, 64), proxySlots: make(chan struct{}, 128), devices: maps.Clone(cfg.devices), relayConns: make(map[netip.Addr]map[net.Conn]struct{}), upstreams: cfg.upstreams, cache: newDNSCache(cfg.cacheSize, cfg.cacheTTL), adminHash: cfg.adminHash, started: time.Now()}
+	for _, alias := range s.aliases {
+		s.aliasCertCaches[alias] = &certificateCache{}
+	}
 	keys := slices.Sorted(maps.Keys(cfg.directHosts))
 	s.installRuleIndexLocked(policySet{Domains: domains, DirectHosts: keys})
 	if cfg.management != nil {
@@ -60,6 +63,10 @@ func (s *service) reload(raw []byte) error {
 		return e
 	}
 	s.domainMu.Lock()
+	if e = validateAliasPolicy(s.aliases, policySet{Domains: domains, DirectHosts: slices.Sorted(maps.Keys(s.directHosts))}, nil, 1); e != nil {
+		s.domainMu.Unlock()
+		return e
+	}
 	s.installRuleIndexLocked(policySet{Domains: domains, DirectHosts: slices.Sorted(maps.Keys(s.directHosts))})
 	s.domainMu.Unlock()
 	appLog.Printf("domain catalog updated: %d suffixes (leases preserved)", len(domains))
@@ -74,6 +81,9 @@ func (s *service) reloadPolicy(raw, directRaw []byte) error {
 	}
 	direct, e := parseDirectHosts(directRaw, s.domain)
 	if e != nil {
+		return e
+	}
+	if e = validateAliasPolicy(s.aliases, policySet{Domains: domains, DirectHosts: slices.Sorted(maps.Keys(direct))}, nil, 1); e != nil {
 		return e
 	}
 	s.domainMu.Lock()

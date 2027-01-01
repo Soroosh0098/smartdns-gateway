@@ -25,6 +25,8 @@ jobs:
       - run: go test -race -coverprofile=coverage.out ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - run: sh scripts/test-caddy-logging.sh
+      - run: sh scripts/test-caddy-networking.sh
+      - run: sh -n scripts/install-verified.sh && sh -n scripts/stage-upgrade.sh
       - run: sh scripts/test-management-recovery.sh
       - name: Build and verify static Next.js UI
         run: sh scripts/build-ui.sh
@@ -50,6 +52,15 @@ jobs:
       - run: sha256sum -c bin/releases/*.sha256
       - name: Verify release packages and rehearse isolated rollback
         run: sh scripts/test-release-rehearsal.sh --docker
+      - name: Verify the one-command fresh installer without starting services
+        run: |
+          set -eu
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          go build -trimpath -o "$tmp/verifier" ./cmd/smartdns-release
+          archive=bin/releases/smartdns-gateway-dev-linux-amd64.tar.gz
+          SMARTDNS_RELEASE_VERIFIER="$tmp/verifier" sh scripts/install-verified.sh "$archive" "$(cut -d ' ' -f1 "$archive.sha256")" "$(git rev-parse HEAD)" "$tmp/prepared" 9.9.9.9 install.example.net
+          test -f "$tmp/prepared/managed/state.json" && test -f "$tmp/prepared/credentials.txt"
       - name: Retain verified development packages
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -157,3 +168,102 @@ jobs:
             done
             test "$verified" = 1
           done
+
+  publish-preview:
+    name: Publish signed preview and multi-architecture OCI image
+    needs: provenance
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-preview]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: smartdns-gateway-linux-dev-packages
+          path: bin/releases
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: smartdns-check-dev-packages
+          path: bin/client-releases
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: smartdns-release-manifest
+          path: bin
+      - name: Verify the exact signed development inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          python3 scripts/release-manifest.py --verify --commit "$GITHUB_SHA"
+          for archive in bin/releases/*.tar.gz bin/client-releases/*.tar.gz bin/release-manifest.json; do
+            gh attestation verify "$archive" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" --source-digest "$GITHUB_SHA"
+          done
+      - name: Publish externally built scratch images
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          short=$(printf '%s' "$GITHUB_SHA" | cut -c1-12)
+          go build -trimpath -o "$tmp/verifier" ./cmd/smartdns-release
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null
+          for arch in amd64 arm64; do
+            archive="bin/releases/smartdns-gateway-dev-linux-$arch.tar.gz"
+            hash=$(cut -d ' ' -f1 "$archive.sha256")
+            "$tmp/verifier" -archive "$archive" -sha256 "$hash" -commit "$GITHUB_SHA" -arch "$arch" -stage "$tmp/$arch"
+            docker buildx build --platform "linux/$arch" --network none --provenance=false --sbom=false --push \
+              --tag "$image:dev-$short-$arch" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" --metadata-file "$tmp/$arch.json" "$tmp/$arch"
+          done
+          amd=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$tmp/amd64.json")
+          arm=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$tmp/arm64.json")
+          docker buildx imagetools create --tag "$image:dev-$short" "$image@$amd" "$image@$arm"
+          digest=$(docker buildx imagetools inspect "$image:dev-$short" | awk '/^Digest:/{print $2;exit}')
+          printf '%s\n' "$digest" | grep -Eq '^sha256:[a-f0-9]{64}$'
+          docker buildx imagetools inspect --raw "$image@$digest" > "$tmp/index.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert sorted((m["platform"]["os"],m["platform"]["architecture"]) for m in d["manifests"])==[("linux","amd64"),("linux","arm64")]' "$tmp/index.json"
+          printf 'name=%s\ndigest=%s\nshort=%s\n' "$image" "$digest" "$short" >> "$GITHUB_OUTPUT"
+          printf '%s@%s\n' "$image" "$digest" > bin/oci-image-digest.txt
+      - name: Attest the OCI index
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+      - name: Verify image provenance and create GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ steps.image.outputs.name }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          SHORT: ${{ steps.image.outputs.short }}
+        run: |
+          set -eu
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          verified=0
+          for attempt in 1 2 3; do
+            if gh attestation verify "oci://$IMAGE_NAME@$IMAGE_DIGEST" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" --source-digest "$GITHUB_SHA"; then verified=1;break;fi
+            sleep 5
+          done
+          test "$verified" = 1
+          version=$(sed -n 's/^const version = "\([0-9.]*-dev\)"$/\1/p' main.go)
+          test -n "$version"
+          tag="v$version-$SHORT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "Release already exists; refusing overwrite"; exit 1; fi
+          printf 'Verified development preview for exact commit %s.\n\nOCI resolver: `%s@%s`.\n\nEight independently attested server/client archives, checksums and manifest. Experimental opt-in IPv6 and service aliases require deployment validation; not a stable 1.0 or mobile certification.\n' "$GITHUB_SHA" "$IMAGE_NAME" "$IMAGE_DIGEST" > /tmp/preview-notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "SmartDNS Gateway $tag" --notes-file /tmp/preview-notes.md bin/releases/*.tar.gz bin/releases/*.sha256 bin/client-releases/*.tar.gz bin/client-releases/*.sha256 bin/release-manifest.json bin/oci-image-digest.txt
+      - name: Clear registry login after publishing
+        if: always()
+        run: docker logout ghcr.io || true

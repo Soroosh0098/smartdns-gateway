@@ -26,7 +26,8 @@ func clientIP(r *http.Request) netip.Addr {
 func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ip := clientIP(r)
-	if r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "https://"+s.domain {
+	host := s.requestHost(r)
+	if host == "" || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "https://"+host) || (host != s.domain && strings.HasPrefix(r.URL.Path, "/api/admin/")) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
@@ -65,7 +66,11 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/api/onboarding.png":
 		s.onboardingQR(w)
 	case r.Method == "GET" && r.URL.Path == "/api/config":
-		jsonReply(w, 200, map[string]any{"hostname": s.domain, "address": s.ip.String(), "leaseSeconds": int(s.leaseTTL.Seconds())})
+		config := map[string]any{"hostname": host, "primaryHostname": s.domain, "address": s.ip.String(), "leaseSeconds": int(s.leaseTTL.Seconds())}
+		if s.ip6.IsValid() {
+			config["addressIPv6"] = s.ip6.String()
+		}
+		jsonReply(w, 200, config)
 	case r.Method == "POST" && (r.URL.Path == "/api/activate" || r.URL.Path == "/api/client/status"):
 		if !s.permitActivation(ip) {
 			w.Header().Set("Retry-After", "60")
@@ -169,7 +174,7 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "rate limit", 429)
 			return
 		}
-		m := s.resolveContext(r.Context(), q)
+		m := s.resolveFrom(r.Context(), q, ip)
 		b, e := m.Pack()
 		if e != nil {
 			http.Error(w, "DNS response error", 502)

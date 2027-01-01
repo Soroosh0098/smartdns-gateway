@@ -98,14 +98,25 @@ func (c *certificateCache) get(now time.Time, host string, load func() (*tls.Cer
 	}
 	return nil, errors.New("public DNS certificate not ready")
 }
-func (s *service) getCertificate(_ *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	return s.certCache.get(time.Now(), s.domain, s.loadCertificate)
-}
-func (s *service) loadCertificate() (*tls.Certificate, error) {
-	if s.customCertificate {
-		return verifyCertificatePair(customCertPath, customKeyPath, s.domain, nil, time.Now())
+func (s *service) getCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	host := s.domain
+	if info != nil && info.ServerName != "" {
+		host = canonical(info.ServerName)
 	}
-	pattern := "/certs/caddy/certificates/*/" + s.domain + "/" + s.domain + ".crt"
+	if host == s.domain {
+		return s.certCache.get(time.Now(), host, s.loadCertificate)
+	}
+	if cache := s.aliasCertCaches[host]; cache != nil {
+		return cache.get(time.Now(), host, func() (*tls.Certificate, error) { return s.loadCertificateFor(host) })
+	}
+	return nil, errors.New("unknown gateway certificate hostname")
+}
+func (s *service) loadCertificate() (*tls.Certificate, error) { return s.loadCertificateFor(s.domain) }
+func (s *service) loadCertificateFor(host string) (*tls.Certificate, error) {
+	if s.customCertificate {
+		return verifyCertificatePair(customCertPath, customKeyPath, host, nil, time.Now())
+	}
+	pattern := "/certs/caddy/certificates/*/" + host + "/" + host + ".crt"
 	paths, _ := filepath.Glob(pattern)
 	for _, p := range paths {
 		cert, e := tls.LoadX509KeyPair(p, strings.TrimSuffix(p, ".crt")+".key")
@@ -115,7 +126,7 @@ func (s *service) loadCertificate() (*tls.Certificate, error) {
 		leaf, e := x509.ParseCertificate(cert.Certificate[0])
 		if e == nil {
 			cert.Leaf = leaf
-			if validCertAt(&cert, time.Now(), s.domain) {
+			if validCertAt(&cert, time.Now(), host) {
 				return &cert, nil
 			}
 		}

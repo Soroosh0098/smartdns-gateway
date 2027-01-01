@@ -414,6 +414,9 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 		next.Audit = next.Audit[len(next.Audit)-maxAudit:]
 	}
 	prepared, e := prepareManaged(next, s.domain, s.adminHash)
+	if e == nil {
+		e = validateAliasPolicy(s.aliases, prepared.state.ruleSet(), prepared.state.PolicyHistory, prepared.state.Revision)
+	}
 	if e != nil {
 		http.Error(w, "invalid management configuration", 400)
 		return

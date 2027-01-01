@@ -88,11 +88,17 @@ func (s *service) policyInspectionAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		var err error
 		current, err = normalizePolicy(*req.Rules, s.domain)
+		if err == nil {
+			err = validateAliasPolicy(s.aliases, current, nil, revision)
+		}
 		if err != nil {
 			http.Error(w, "invalid policy draft", 400)
 			return
 		}
 	}
 	decision := compilePolicy(current).decide(host, s.domain)
+	if s.protectedHost(host) {
+		decision = policyDecision{Action: "protected", RuleType: "gateway"}
+	}
 	jsonReply(w, 200, map[string]any{"revision": revision, "draft": draft, "action": decision.Action, "ruleType": decision.RuleType, "match": decision.Match})
 }

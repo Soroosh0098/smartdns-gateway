@@ -48,7 +48,12 @@ func (s *service) gatewaySettingsAPI(w http.ResponseWriter, r *http.Request) {
 		if s.customCertificate {
 			mode = "custom"
 		}
-		jsonReply(w, 200, map[string]any{"certificateMode": mode, "hostname": s.domain, "address": s.ip.String(), "certificate": summarizeCertificate(cert, s.domain, now), "mode": "operator", "managed": s.management != nil})
+		jsonReply(w, 200, map[string]any{"certificateMode": mode, "hostname": s.domain, "address": s.ip.String(), "aliases": s.aliases, "addressIPv6": func() string {
+			if s.ip6.IsValid() {
+				return s.ip6.String()
+			}
+			return ""
+		}(), "certificate": summarizeCertificate(cert, s.domain, now), "mode": "operator", "managed": s.management != nil})
 		return
 	}
 	if r.Method != http.MethodPost || r.URL.Path != "/api/admin/gateway/preview" {

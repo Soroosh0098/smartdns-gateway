@@ -27,6 +27,9 @@ type lease struct {
 type service struct {
 	management                                                     *management
 	ip                                                             netip.Addr
+	ip6                                                            netip.Addr
+	aliases                                                        []string
+	aliasCertCaches                                                map[string]*certificateCache
 	hash                                                           [32]byte
 	dohHash                                                        [32]byte
 	domain                                                         string
@@ -63,6 +66,7 @@ type service struct {
 	roamingCheckpointFailures                                      uint64
 	relayConns                                                     map[netip.Addr]map[net.Conn]struct{}
 	upstreams                                                      []upstreamConfig
+	upstreamHealth                                                 [4]upstreamCounters
 	cache                                                          *dnsCache
 	adminHash                                                      [32]byte
 	started                                                        time.Time
@@ -209,7 +213,7 @@ func (s *service) activateCredential(ip netip.Addr, code string, doh bool) (auth
 	if !ok {
 		return false, false
 	}
-	if !publicIP(ip) || ip == s.ip {
+	if !s.clientAddressAllowed(ip) {
 		return true, false
 	}
 	now := time.Now()

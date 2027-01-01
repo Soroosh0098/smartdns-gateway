@@ -68,7 +68,7 @@ test('unobserved probe never shows connected',async({page,request})=>{
 test('admin device lifecycle, one-time codes, policy stale draft and logout',async({page,request})=>{
  const errors=detectErrors(page);
  await login(page);
- await expect(page.locator('#version')).toHaveText('0.12.0-dev');
+ await expect(page.locator('#version')).toHaveText('0.16.0-dev');
  const session=await page.context().cookies();
  const cookie=session.find(x=>x.name==='__Host-smartdns-admin');
  expect(cookie).toBeTruthy();expect(cookie.httpOnly).toBe(true);expect(cookie.secure).toBe(true);expect(cookie.sameSite).toBe('Strict');expect(cookie.value).not.toBe(admin);
@@ -241,7 +241,7 @@ test('operations separates runtime estimates and offline recovery without exposi
  await expect(page.getByText('Encrypted managed-state recovery',{exact:true})).toBeVisible();
  await expect(page.getByText('Recovery never enables an old revoked credential.',{exact:false})).toBeVisible();
  await expect(page.locator('#policyForm')).toBeHidden();
- await page.locator('#nav-diagnostics').click();await expect(page.locator('#diagnostics-metrics')).toBeVisible();
+ await page.locator('#nav-diagnostics').click();await expect(page.locator('#diagnostics-metrics')).toBeVisible();await expect(page.getByText('1.1.1.1:853',{exact:true})).toBeVisible();await page.locator('#live-sampling').click();await expect(page.locator('#live-sampling')).toHaveAttribute('aria-pressed','true');await page.locator('#live-sampling').click();await expect(page.locator('#live-sampling')).toHaveAttribute('aria-pressed','false');
 });
 
 test('client onboarding QR, platform radios and read-only device status',async({page,request})=>{

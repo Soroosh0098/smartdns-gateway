@@ -14,7 +14,7 @@ export function Operations({status,previous,t,language,managed}) {
    {warnings.length?<div className="inset warn">{warnings.map(w=><p key={w}>{w}</p>)}</div>:<p className="muted">{t.noCounterWarning}</p>}
   </section>
   <section className="panel"><h3>{t.recoveryTitle}</h3><p className="muted">{t.recoveryDetail}</p>
-   {managed?<><p>{t.recoveryCommands}</p><pre className="command-block">{'smartdns-gateway recovery-keygen BACKUP.recovery-key\nsmartdns-gateway recovery-seal KEY STATE NEW.sdbackup\nsmartdns-gateway recovery-verify KEY BACKUP.sdbackup\nsmartdns-gateway recovery-prepare KEY BACKUP LATEST_STATE REVISION_FLOOR NEW_STATE'}</pre><p className="muted">{t.recoverySafety}</p></>:<p className="muted">{t.gatewayManagedOnly}</p>}
+   {managed?<><p>{t.recoveryCommands}</p><pre className="command-block">{'smartdns-gateway recovery-keygen BACKUP.recovery-key\nsmartdns-gateway recovery-seal KEY STATE NEW.sdbackup\nsmartdns-gateway recovery-verify KEY BACKUP.sdbackup\nsmartdns-gateway recovery-prepare KEY BACKUP LATEST_STATE REVISION_FLOOR NEW_STATE'}</pre><p className="muted">{t.recoverySafety}</p><h3 className="upstream-heading">{t.scheduledBackupTitle}</h3><p className="muted">{t.scheduledBackupDetail}</p><pre className="command-block">smartdns-gateway backup-daemon KEY STATE DIRECTORY 24h 14</pre></>:<p className="muted">{t.gatewayManagedOnly}</p>}
   </section>
  </>;
 }

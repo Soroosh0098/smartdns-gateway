@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -25,6 +26,9 @@ func supportedQuestion(q *dns.Msg) bool {
 }
 func (s *service) resolve(q *dns.Msg) *dns.Msg { return s.resolveContext(context.Background(), q) }
 func (s *service) resolveContext(ctx context.Context, q *dns.Msg) *dns.Msg {
+	return s.resolveFrom(ctx, q, netip.Addr{})
+}
+func (s *service) resolveFrom(ctx context.Context, q *dns.Msg, source netip.Addr) *dns.Msg {
 	if q.Response || q.Opcode != dns.OpcodeQuery || len(q.Question) != 1 {
 		return response(q, dns.RcodeFormatError)
 	}
@@ -34,9 +38,7 @@ func (s *service) resolveContext(ctx context.Context, q *dns.Msg) *dns.Msg {
 		return response(q, dns.RcodeRefused)
 	}
 	name := canonical(question.Name)
-	suffix := ".probe." + s.domain
-	if strings.HasSuffix(name, suffix) {
-		token := strings.TrimSuffix(name, suffix)
+	if token, matched := s.probeHost(name); matched {
 		if len(token) == 32 && !strings.Contains(token, ".") {
 			s.probeSeen(token, true)
 		}
@@ -51,10 +53,20 @@ func (s *service) resolveContext(ctx context.Context, q *dns.Msg) *dns.Msg {
 	if decision.Action == "relay" {
 		switch question.Qtype {
 		case dns.TypeA:
+			if source.Is6() && !source.Is4In6() && s.ip6.IsValid() {
+				return response(q, dns.RcodeSuccess)
+			}
 			m := response(q, dns.RcodeSuccess)
 			m.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.IP(s.ip.AsSlice())}}
 			return m
-		case dns.TypeAAAA, dns.TypeHTTPS, dns.TypeSVCB:
+		case dns.TypeAAAA:
+			if source.Is6() && !source.Is4In6() && s.ip6.IsValid() {
+				m := response(q, dns.RcodeSuccess)
+				m.Answer = []dns.RR{&dns.AAAA{Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60}, AAAA: net.IP(s.ip6.AsSlice())}}
+				return m
+			}
+			return response(q, dns.RcodeSuccess)
+		case dns.TypeHTTPS, dns.TypeSVCB:
 			return response(q, dns.RcodeSuccess)
 		}
 	}
@@ -67,7 +79,7 @@ func (s *service) bootstrapResponse(q *dns.Msg) *dns.Msg {
 		return nil
 	}
 	question := q.Question[0]
-	if question.Qclass != dns.ClassINET || canonical(question.Name) != s.domain {
+	if question.Qclass != dns.ClassINET || !s.portalHost(question.Name) {
 		return nil
 	}
 	if question.Qtype != dns.TypeA && question.Qtype != dns.TypeAAAA && question.Qtype != dns.TypeHTTPS && question.Qtype != dns.TypeSVCB {
@@ -76,6 +88,9 @@ func (s *service) bootstrapResponse(q *dns.Msg) *dns.Msg {
 	m := response(q, dns.RcodeSuccess)
 	m.RecursionAvailable = false
 	m.Compress = true
+	if question.Qtype == dns.TypeAAAA && s.ip6.IsValid() {
+		m.Answer = []dns.RR{&dns.AAAA{Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60}, AAAA: net.IP(s.ip6.AsSlice())}}
+	}
 	if question.Qtype == dns.TypeA {
 		m.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.IP(s.ip.AsSlice())}}
 	}
@@ -111,7 +126,7 @@ func (s *service) ServeDNS(w dns.ResponseWriter, q *dns.Msg) {
 		}
 		return
 	}
-	m := s.resolve(q)
+	m := s.resolveFrom(context.Background(), q, addrIP(w.RemoteAddr()))
 	if w.RemoteAddr().Network() == "udp" {
 		size := uint16(512)
 		if e := q.IsEdns0(); e != nil && e.UDPSize() > size {

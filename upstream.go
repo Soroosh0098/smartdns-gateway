@@ -118,7 +118,9 @@ func (s *service) forward(ctx context.Context, q *dns.Msg) *dns.Msg {
 	up.SetEdns0(1232, do)
 	ctx, stop := context.WithTimeout(ctx, 6*time.Second)
 	defer stop()
-	for _, u := range s.upstreams {
+	for i, u := range s.upstreams {
+		started := time.Now()
+		s.upstreamAttempt(i)
 		s.upstreamAttempts.Add(1)
 		req, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 		client := &dns.Client{Net: u.network, Timeout: 2 * time.Second, UDPSize: 1232}
@@ -133,9 +135,11 @@ func (s *service) forward(ctx context.Context, q *dns.Msg) *dns.Msg {
 		cancel()
 		if err != nil || !matchesUpstream(up, m) || m.Truncated || m.Rcode == dns.RcodeServerFailure || m.Rcode == dns.RcodeRefused {
 			s.upstreamFailures.Add(1)
+			s.upstreamResult(i, time.Since(started), false)
 			continue
 		}
 		s.upstreamSuccesses.Add(1)
+		s.upstreamResult(i, time.Since(started), true)
 		s.cache.put(q, m, time.Now())
 		return replyFor(q, m)
 	}

@@ -308,3 +308,38 @@ counts (not container RSS), and derives monotonic counter rates on two
 refreshes from the same resolver process. Process-lifetime error warnings are
 not current-outage claims. Sampled timestamps and aggregate counts contain no
 client addresses, hostnames queried or credentials.
+
+## Scheduled encrypted backup worker (0.13 preview)
+
+Use the prebuilt gateway image as a second, isolated **backup worker**, not a
+second DNS resolver. Give it no network, ports, Docker socket or write access
+to managed state. It accepts a private key, a read-only state file, a private
+dedicated output directory, an interval (1–168 hours), and retention (2–90).
+Example using already created owner-only directories:
+
+```sh
+docker run -d --name smartdns-gateway-backups --restart unless-stopped \
+  --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --env-file /private/backup-worker.env \
+  --mount type=bind,src=/private/managed,dst=/app/managed,readonly \
+  --mount type=bind,src=/private/recovery-key,dst=/keys,readonly \
+  --mount type=bind,src=/private/scheduled-backups,dst=/backups \
+  smartdns-gateway:local backup-daemon /keys/managed.recovery-key /app/managed/state.json /backups 24h 14
+```
+
+The worker environment needs only PUBLIC_HOSTNAME and ADMIN_SHA256. Generate
+the key once using the existing recovery-keygen command and separately protect
+an off-host copy. Each snapshot is authenticated and read back before pruning
+only authenticated, specially named scheduled archives in this dedicated
+directory. Unrelated or invalid files are not removed. Restarts within an hour
+reuse a verified snapshot of the same revision. A failed operation exits
+nonzero and logs a generic error; monitor worker health and newest verified
+backup. This worker does not upload data to another service or alter the
+running resolver. Local retention does not replace independent recovery.
+
+The dashboard can sample the authenticated process status every 15 seconds
+while viewing Diagnostics or Operations. It retains up to 60 samples in
+memory and pauses on other views. Per-upstream aggregates describe actual
+resolver attempts rather than synthetic traffic, and never identify client
+addresses or queried names. Certificate expiry is a warning, not a claim of
+external availability.
