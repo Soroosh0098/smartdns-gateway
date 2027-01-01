@@ -299,3 +299,10 @@ test('client subscription, renewal, sharing and private QR page',async({page,con
  await client.close();await page.locator('#clearCodes').click();await page.locator('[data-client=tablet][data-action=revoke]').click();await page.keyboard.press('Escape');await expect(page.locator('#deviceRows')).toContainText('tablet');
  expect(errors).toEqual([]);
 });
+
+test('legacy client credentials can be imported without rotation',async({page})=>{
+ await login(page);await page.locator('#nav-devices').click();await page.locator('[data-client=phone][data-action=share]').click();
+ await expect(page.locator('#import-client-codes')).toBeVisible();
+ await page.locator('#import-activation').fill(activation);await page.locator('#import-doh').fill('b'.repeat(64));await page.locator('#import-client-codes button').click();
+ await expect(page.locator('#activationCode')).toHaveText(activation);await expect(page.locator('#dohCode')).toHaveText('b'.repeat(64));
+});

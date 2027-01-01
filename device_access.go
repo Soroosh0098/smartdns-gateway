@@ -51,7 +51,7 @@ func normalizeAccess(list []deviceAccess, devices map[string]deviceCredential, r
 		if _, ok := devices[p.ID]; !ok || !validDeviceID(p.ID) || p.Generation > revision {
 			return nil, nil, errors.New("invalid access device")
 		}
-		if p.Generation == 0 && (p.Disabled || p.LeaseSeconds != 0 || p.StaticIP != "" || p.StaticUntil != 0 || p.ExpiresAt != 0 || p.SealedCodes != "") {
+		if p.Generation == 0 && (p.Disabled || p.LeaseSeconds != 0 || p.StaticIP != "" || p.StaticUntil != 0 || p.ExpiresAt != 0) {
 			return nil, nil, errors.New("access policy requires a generation")
 		}
 		if _, ok := policies[p.ID]; ok {

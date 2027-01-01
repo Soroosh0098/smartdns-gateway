@@ -148,12 +148,13 @@ export default function Admin() {
         if(!/^[a-f0-9]{64}$/.test(data.codes.activation)||!/^[a-f0-9]{64}$/.test(data.codes.doh))throw Error('codes');
         setCodes(data.codes);
       }
-      setManageMessage('saved');if(path==='/device')setDeviceModal(false);
+      setManageMessage('saved');if(path==='/device'){setDeviceModal(false);setShareError('');}
       await snapshot(ctrl,{resetDraft:path==='/policy',resetAccess:path==='/device'&&payload.id===accessDraft.id});
       if(data.codes&&current(ctrl)){setDeviceId(payload.id);setShareModal(true);try{const result=await api('/api/admin/management/client-share',{method:'POST',body:{id:payload.id},signal:ctrl.signal});if(current(ctrl))setShare(result);}catch{if(current(ctrl)){setShare({codes:data.codes,link:window.location.origin+'/#client='+data.codes.activation,dohUrl:window.location.origin+'/dns-query/'+data.codes.doh});setShareError('shareFailed');}}}
     }catch(error){
       if(current(ctrl)){
         if(error.status===401){clearPrivate();setMessage('sessionExpired');}
+        else if(payload.action==='share-import'&&error.status===400){setShareError('importMismatch');}
         else {setConflicted(true);setManageMessage(error.status===409?'conflict':'manageFailed');}
       }
     }finally{finish(ctrl);}
@@ -282,6 +283,8 @@ export default function Admin() {
           </Modal>
           <Modal id="share-modal" open={shareModal} title={t.shareClient} description={deviceId} onClose={closeShare} closeLabel={t.close} busy={busy}>
             {shareError&&<p className="warn" role="status">{t[shareError]}</p>}{busy&&!share&&<p>{t.busy}</p>}
+            {['legacyCodes','importMismatch'].includes(shareError)&&managed?.writeEnabled&&<form id="import-client-codes" onSubmit={e=>{e.preventDefault();const f=e.currentTarget,activation=f.elements.activation.value.trim(),doh=f.elements.doh.value.trim();f.reset();if(!/^[a-f0-9]{64}$/.test(activation)||!/^[a-f0-9]{64}$/.test(doh)){setShareError('importMismatch');return;}modify('/device','POST',{revision:managed.revision,action:'share-import',id:deviceId,codes:{activation,doh}});}}><h3>{t.importCodes}</h3><p className="muted">{t.importHelp}</p><label htmlFor="import-activation">{t.activationLabel}</label><input id="import-activation" name="activation" type="password" maxLength={64} required autoComplete="off" dir="ltr"/><label htmlFor="import-doh">{t.dohLabel}</label><input id="import-doh" name="doh" type="password" maxLength={64} required autoComplete="off" dir="ltr"/><button className="button" disabled={writeDisabled}>{t.importCodes}</button></form>}
+
             {share&&<ClientSharing share={share} id={deviceId} t={t}/>}
             <button type="button" className="button secondary" id="clearCodes" disabled={busy} onClick={closeShare}>{t.close}</button>
           </Modal>

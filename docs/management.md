@@ -112,7 +112,7 @@ same-origin POST body. It shows only the matching client's information;
 opening the link does not activate or move a network grant. Expired, disabled,
 revoked, or rotated links fail closed. No codes or QR images are saved in
 browser storage; a downloaded/copied/shared QR is private and should be
-protected. Sharing old hash-only devices requires explicitly rotating them.
+protected. For old hash-only devices, enter both original codes in the Share dialog to verify them against that device and store an encrypted sharing record without changing its grants. If the codes are unavailable, explicitly rotate instead.
 
 The previous release accepts existing unmodified state. A state containing
 new encrypted credential records or expiry fields is **not readable** by

@@ -101,3 +101,42 @@ func TestClientSealBoundToIdentity(t *testing.T) {
 		t.Fatal("valid encrypted codes rejected")
 	}
 }
+
+func TestImportLegacySharingPreservesCredentialsAndGrant(t *testing.T) {
+	s, admin, path := managedFixture(t, true)
+	ac, dc, d := testDevice('a')
+	st := s.management.state
+	st.Devices = []deviceEntry{{"legacy", fmt.Sprintf("%x", d.activation), fmt.Sprintf("%x", d.doh)}}
+	if err := writeManaged(path, st, false); err != nil {
+		t.Fatal(err)
+	}
+	s = restartManaged(t, s, path)
+	ip := netip.MustParseAddr("8.8.8.8")
+	if _, ok := s.activateCredential(ip, ac, false); !ok {
+		t.Fatal("legacy activation failed")
+	}
+	reveal := func(code string) *httptest.ResponseRecorder {
+		return managedCall(s, code, "POST", "/client-share", `{"id":"legacy"}`)
+	}
+	if reveal(admin).Code != 404 {
+		t.Fatal("hash-only credentials unexpectedly recoverable")
+	}
+	old := s.leases[ip].until
+	request := func(doh string) *httptest.ResponseRecorder {
+		return managedCall(s, admin, "POST", "/device", fmt.Sprintf(`{"revision":1,"action":"share-import","id":"legacy","codes":{"activation":%q,"doh":%q}}`, ac, doh))
+	}
+	if request(ac).Code != 400 || s.management.state.Revision != 1 {
+		t.Fatal("wrong code mutated state")
+	}
+	mustManagement(t, request(dc), 200)
+	if !s.allowed(ip) || !old.Equal(s.leases[ip].until) || !s.validCredential(dc, true) {
+		t.Fatal("import changed access")
+	}
+	if reveal(admin).Code != 200 {
+		t.Fatal("imported codes not revealable")
+	}
+	s = restartManaged(t, s, path)
+	if !s.allowed(ip) || reveal(admin).Code != 200 {
+		t.Fatal("import or grant did not survive restart")
+	}
+}

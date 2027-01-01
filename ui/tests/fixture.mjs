@@ -87,6 +87,10 @@ http.createServer(async(req,res)=>{
    if(b.revision!==state.revision)return json(res,409,{error:'revision conflict'});
    state.revision++;
    if(p.endsWith('/device')){
+    if(b.action==='share-import'){
+     if(b.id!=='phone'||b.codes?.activation!==activation||b.codes?.doh!=='b'.repeat(64)){state.revision--;return json(res,400,{error:'wrong codes'});}
+     state.codes.set(b.id,b.codes);return json(res,200,{revision:state.revision,codes:b.codes});
+    }
     if(b.action==='access'){
      if(!state.devices.includes(b.id)||!b.access)return json(res,400,{error:'bad access'});
      state.access=state.access.filter(p=>p.id!==b.id);state.access.push({id:b.id,generation:state.revision,...b.access});

@@ -117,7 +117,7 @@ func prepareManaged(st managedState, portal string, admin [32]byte) (preparedSta
 			if a.DeviceID != "" {
 				return p, errors.New("invalid audit device")
 			}
-		case "add", "rotate", "revoke", "access", "renew":
+		case "add", "rotate", "revoke", "access", "renew", "share-import":
 			if !validDeviceID(a.DeviceID) {
 				return p, errors.New("invalid audit device")
 			}
@@ -210,16 +210,17 @@ func (s *service) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
 }
 
 type managementRequest struct {
-	Revision       uint64      `json:"revision"`
-	Action         string      `json:"action,omitempty"`
-	ID             string      `json:"id,omitempty"`
-	Domains        []string    `json:"domains,omitempty"`
-	DirectHosts    []string    `json:"directHosts,omitempty"`
-	RelayHosts     []string    `json:"relayHosts,omitempty"`
-	DirectSuffixes []string    `json:"directSuffixes,omitempty"`
-	DenyHosts      []string    `json:"denyHosts,omitempty"`
-	DenySuffixes   []string    `json:"denySuffixes,omitempty"`
-	Access         *accessEdit `json:"access,omitempty"`
+	Revision       uint64          `json:"revision"`
+	Action         string          `json:"action,omitempty"`
+	ID             string          `json:"id,omitempty"`
+	Domains        []string        `json:"domains,omitempty"`
+	DirectHosts    []string        `json:"directHosts,omitempty"`
+	RelayHosts     []string        `json:"relayHosts,omitempty"`
+	DirectSuffixes []string        `json:"directSuffixes,omitempty"`
+	DenyHosts      []string        `json:"denyHosts,omitempty"`
+	DenySuffixes   []string        `json:"denySuffixes,omitempty"`
+	Access         *accessEdit     `json:"access,omitempty"`
+	Codes          *generatedCodes `json:"codes,omitempty"`
 }
 type generatedCodes struct {
 	Activation string `json:"activation"`
@@ -321,8 +322,40 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "access settings require access action", 400)
 			return
 		}
+		if req.Codes != nil && req.Action != "share-import" {
+			http.Error(w, "invalid credential import", 400)
+			return
+		}
 		accessPos := slices.IndexFunc(next.Access, func(p deviceAccess) bool { return p.ID == req.ID })
 		switch req.Action {
+		case "share-import":
+			if pos < 0 || req.Codes == nil {
+				http.Error(w, "invalid credential import", 400)
+				return
+			}
+			d := next.Devices[pos]
+			a, errA := parseDigest(d.Activation)
+			h, errH := parseDigest(d.DoH)
+			if errA != nil || errH != nil || !matchToken(req.Codes.Activation, a) || !matchToken(req.Codes.DoH, h) {
+				http.Error(w, "credentials do not match this client", 400)
+				return
+			}
+			sealed, err := sealClientCodes(s.adminHash, req.ID, *req.Codes)
+			if err != nil {
+				http.Error(w, "credential storage unavailable", 503)
+				return
+			}
+			p := deviceAccess{ID: req.ID}
+			if accessPos >= 0 {
+				p = next.Access[accessPos]
+			}
+			p.SealedCodes = sealed
+			if accessPos < 0 {
+				next.Access = append(next.Access, p)
+			} else {
+				next.Access[accessPos] = p
+			}
+			codes = req.Codes
 		case "access":
 			if pos < 0 || req.Access == nil {
 				http.Error(w, "invalid access request", 400)
@@ -430,7 +463,7 @@ func (s *service) managementAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		if req.ID != "" || req.Action != "" || req.Domains == nil || req.DirectHosts == nil || req.Access != nil {
+		if req.ID != "" || req.Action != "" || req.Domains == nil || req.DirectHosts == nil || req.Access != nil || req.Codes != nil {
 			http.Error(w, "both rule arrays required", 400)
 			return
 		}
