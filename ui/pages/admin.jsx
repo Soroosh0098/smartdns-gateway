@@ -4,6 +4,7 @@ import { api } from '../lib/gateway';
 import { CopyButton, Header, useLanguage } from '../lib/components';
 import { adminTranslations } from '../lib/translations';
 import { GatewaySettings } from '../lib/gateway-settings';
+import { Operations } from '../lib/operations';
 
 const ruleKinds={domains:'relaySuffix',relayHosts:'relayExact',directHosts:'directExact',directSuffixes:'directSuffix',denyHosts:'denyExact',denySuffixes:'denySuffix'};
 const ruleKeys=Object.keys(ruleKinds);
@@ -46,6 +47,7 @@ export default function Admin() {
   const [section,setSection]=useState('overview');
   const sectionsReady=useRef(false);
   const [status,setStatus] = useState(null), [managed,setManaged] = useState(null);
+  const [previousStatus,setPreviousStatus]=useState(null);const lastStatus=useRef(null);
   const [draft,setDraft] = useState(emptyDraft), [codes,setCodes] = useState(null);
   const [busy,setBusy] = useState(false), [conflicted,setConflicted] = useState(false);
   const [message,setMessage] = useState(''), [manageMessage,setManageMessage] = useState('');
@@ -60,7 +62,7 @@ export default function Admin() {
   useEffect(()=>{setPreview(null);setPreviewMessage('');},[managed?.revision,draft.revision,draft.domains,draft.directHosts,draft.relayHosts,draft.directSuffixes,draft.denyHosts,draft.denySuffixes,previewHost]);
   const clearPrivate = useCallback(() => {
     operation.current?.abort(); operation.current = null;
-    sectionsReady.current=false;setSection('overview');setRuleFilter('all');setRulePage(0);setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setBusy(false); setConflicted(false);
+    sectionsReady.current=false;setSection('overview');lastStatus.current=null;setPreviousStatus(null);setRuleFilter('all');setRulePage(0);setStatus(null); setManaged(null); setDraft({...emptyDraft}); setCodes(null); setBusy(false); setConflicted(false);
     setDeviceId(''); setDeviceAction('add'); setMessage(''); setManageMessage(''); setUpdated(null);setRuleType('domains');setRuleValue('');setRuleSearch('');setRuleFeedback('');setAccessDraft({...emptyAccess});setPreviewHost('');setPreview(null);setPreviewMessage('');setHistoryRevision('');
   }, []);
   // Refreshes and navigation use the opaque cookie; only sensitive one-time
@@ -99,10 +101,10 @@ export default function Admin() {
     if(resetAccess)setAccessDraft(old=>accessDraftFor(nextManaged,old.id));
     if(!sectionsReady.current){
       const requested=window.location.hash.slice(1);
-      const allowed=['overview','devices','gateway','diagnostics',...(nextManaged?['policies','audit']:[])];
+      const allowed=['overview','devices','gateway','diagnostics','operations',...(nextManaged?['policies','audit']:[])];
       setSection(allowed.includes(requested)?requested:'overview');sectionsReady.current=true;
     }else if(!nextManaged){setSection(old=>['policies','audit'].includes(old)?'overview':old);}
-    setStatus(nextStatus);setManaged(nextManaged);setUpdated(new Date());setConflicted(false);
+    setPreviousStatus(lastStatus.current);lastStatus.current=nextStatus;setStatus(nextStatus);setManaged(nextManaged);setUpdated(new Date());setConflicted(false);
     setDraft(old=>!nextManaged||resetDraft||!old.dirty?savedDraft(nextManaged):old);
     if(!nextManaged){setManageMessage('');setCodes(null);}
     setMessage('');
@@ -209,7 +211,7 @@ export default function Admin() {
   function decisionLabel(d){return t['decision_'+d.action]||d.action;}
   function winningRule(d){return t['winner_'+d.ruleType]||d.ruleType;}
   const num=n=>new Intl.NumberFormat(language).format(n);
-  const navSections=[['overview','01'],['devices','02'],...(managed?[['policies','03']]:[]),['gateway','04'],['diagnostics','05'],...(managed?[['audit','06']]:[])];
+  const navSections=[['overview','01'],['devices','02'],...(managed?[['policies','03']]:[]),['gateway','04'],['diagnostics','05'],['operations','06'],...(managed?[['audit','07']]:[])];
   const navigate=id=>{setSection(id);window.history.replaceState(null,'','#'+id);};
   return <><Head><title>SmartDNS Gateway | Administration</title><meta name="description" content="Private resolver administration."/></Head>
     <main className="shell admin">
@@ -223,6 +225,7 @@ export default function Admin() {
           <div className="admin-content"><div className="page-intro"><p className="eyebrow">{t.workspace} / {t['nav_'+section]}</p><h2>{t['nav_'+section]}</h2><p>{t['desc_'+section]}</p></div>
           {section==='overview'&&<><Metrics status={status} t={t} language={language}/><section className="panel overview-summary"><h3>{t.quickActions}</h3><div className="quick-grid">{navSections.filter(([id])=>id!=='overview').map(([id])=><button type="button" className="quick-link" key={id} onClick={()=>{navigate(id);requestAnimationFrame(()=>document.getElementById('nav-'+id)?.focus());}}><strong>{t['nav_'+id]}</strong><span>{t['desc_'+id]}</span><span aria-hidden="true" className="quick-arrow">→</span></button>)}</div></section></>}
           {section==='diagnostics'&&<><Metrics status={status} t={t} language={language} diagnostics/><section className="panel"><h3>{t.diagnosticsNoteTitle}</h3><p className="muted">{t.diagnosticsNote}</p></section></>}
+          {section==='operations'&&<Operations status={status} previous={previousStatus} t={t} language={language} managed={managed}/>}
           {section==='gateway'&&<GatewaySettings t={t} language={language} managed={managed} updated={updated} onUnauthorized={()=>{clearPrivate();setMessage('sessionExpired');}}/>}
         <div hidden={section!=='devices'}><Devices status={status} managed={managed} t={t} language={language} writeDisabled={writeDisabled} onSelect={id=>{setDeviceId(id);setDeviceAction('rotate');selectAccess(id);document.getElementById('access-device')?.focus();}}/></div>
         {managed&&<section className="management" id="management" hidden={!["devices","policies","audit"].includes(section)}>

@@ -125,7 +125,7 @@ go vet ./...
 go test -race ./...  # supported host C compiler required
 ```
 
-Status: v0.10.0 development preview. A stable release still requires full external integration testing and independent security review. See [roadmap](docs/roadmap.md).
+Status: v0.11.0 development preview. A stable release still requires full external integration testing and independent security review. See [roadmap](docs/roadmap.md).
 
 ## License
 

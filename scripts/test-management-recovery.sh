@@ -36,4 +36,15 @@ if "$bin" management-import-legacy phone "$tmp/bad.txt" "$tmp/direct.txt" "$tmp/
   exit 1
 fi
 test ! -e "$tmp/rejected.json"
-echo 'Management migration and recovery CLI smoke test passed.'
+unset ACTIVATION_SHA256
+"$bin" recovery-keygen "$tmp/recovery.key"
+"$bin" recovery-seal "$tmp/recovery.key" "$tmp/state.json" "$tmp/archive.sdbackup"
+"$bin" recovery-verify "$tmp/recovery.key" "$tmp/archive.sdbackup"
+"$bin" recovery-prepare "$tmp/recovery.key" "$tmp/archive.sdbackup" "$tmp/state.json" 11 "$tmp/latest-candidate.json"
+"$bin" recovery-prepare "$tmp/recovery.key" "$tmp/archive.sdbackup" - 11 "$tmp/lost-candidate.json"
+"$bin" management-validate "$tmp/latest-candidate.json" | grep 'revision 12, 1 devices'
+"$bin" management-validate "$tmp/lost-candidate.json" | grep 'revision 12, 0 devices'
+export MANAGED_STATE_PATH="$tmp/lost-candidate.json"
+"$bin" check-config
+cmp "$tmp/state.json" "$tmp/backup.json"
+echo 'Management migration, encrypted backup, and fail-closed recovery CLI smoke test passed.'

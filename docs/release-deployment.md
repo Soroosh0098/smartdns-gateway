@@ -34,7 +34,7 @@ If the candidate fails configuration validation, do not stop the old working ser
 
 ## Automated rehearsal
 
-CI checks both architecture archives, stages the native current and pinned v0.5 previous release, initializes a synthetic private device catalog using the previous version, validates the candidate using the same state, rejects intentionally invalid candidate state and verifies the previous binary against the exact preserved snapshot. It also builds both scratch images using prebuilt binaries and runs isolated `check-config` commands on `--network none` with a read-only synthetic state mount. For a non-root CI runner the isolated image entrypoints are made executable by that fixture UID, and config checks run as the owner of the synthetic bind mount with capabilities dropped. It deliberately publishes no ports and does not start either DNS service in production. This demonstrates package, image and state rollback compatibility, not real network cutover or timing.
+CI checks both architecture archives, stages the native current and pinned v0.10 previous release, initializes a synthetic private device catalog using the previous version, validates the candidate using the same state, rejects intentionally invalid candidate state and verifies the previous binary against the exact preserved snapshot. It also builds both scratch images using prebuilt binaries and runs isolated `check-config` commands on `--network none` with a read-only synthetic state mount. For a non-root CI runner the isolated image entrypoints are made executable by that fixture UID, and config checks run as the owner of the synthetic bind mount with capabilities dropped. It deliberately publishes no ports and does not start either DNS service in production. This demonstrates package, image and state rollback compatibility, not real network cutover or timing.
 
 ```sh
 sh scripts/test-release-rehearsal.sh --docker
@@ -43,3 +43,34 @@ sh scripts/test-release-rehearsal.sh --without-docker
 ```
 
 Run from a clean Git checkout containing the pinned prior commit and both verified candidate archives or allow the script to build them externally. No real credentials or production paths are needed. The test removes only its isolated temporary checkout, data and unique rehearsal image tags.
+
+## Release inventory (0.11 preview)
+
+CI now rehearses the **exact deployed v0.10 predecessor** in an isolated
+worktree with its own clean static export. It also generates a bounded,
+machine-readable manifest for the two server archives and six cross-compiled
+client archives (Linux/macOS/Windows, amd64/arm64). The manifest records
+the exact source commit, Go/Node versions, both dependency-lockfile digests,
+archive sizes and SHA-256 digests. Both normal per-archive checksum verification
+and the complete manifest inventory must pass. Within the matching clean
+source checkout and matching artifact directories, use:
+
+```sh
+python3 scripts/release-manifest.py --verify --commit TRUSTED_FULL_COMMIT
+```
+
+Do not confuse checksum integrity with signature or independent review.
+The main-only provenance job downloads exactly the tested development packages,
+verifies the inventory against the source, then generates and verifies GitHub
+Sigstore build attestations for all eight archives and the manifest. The ordinary
+test job remains read-only. The provenance job has only contents read, OIDC and
+attestation permissions; neither job receives production secrets or registry
+write permissions. Verify the archive and trusted revision using GitHub CLI:
+
+```sh
+gh attestation verify smartdns-gateway-dev-linux-amd64.tar.gz --repo OWNER/REPO --signer-workflow OWNER/REPO/.github/workflows/ci.yml --source-digest TRUSTED_FULL_COMMIT
+```
+
+See [GitHub artifact attestation documentation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
+A verified development artifact establishes build provenance, not a stable
+release certification, independent security review or native-device testing.

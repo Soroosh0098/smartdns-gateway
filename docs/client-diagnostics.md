@@ -11,7 +11,7 @@ go build -o smartdns-check ./cmd/smartdns-check
 ./smartdns-check -host dns.example.net -ip 203.0.113.10
 ```
 
-Replace the example hostname and IP with your authorized gateway. On Windows the binary is `smartdns-check.exe`. The client packages are built for Linux, macOS (Darwin) and Windows, amd64/arm64. The cross-builds and protocol fixtures are automated; native-device compatibility still needs testing on each physical platform.
+Replace the example hostname and IP with your authorized gateway. On Windows the binary is `smartdns-check.exe`. The client packages are built for Linux, macOS (Darwin) and Windows, amd64/arm64. The cross-builds and real loopback protocol fixtures run on native Linux, Windows and macOS GitHub-hosted CI runners (0.11). Actual physical-device, system DNS configuration and mobile-network compatibility still need separate testing.
 
 Default tests: UDP 53, TCP 53 and DNS-over-TLS port 853. The client first verifies the gateway identity using the HTTPS certificate and the public configuration API on port 443, using the explicit IP and validating the requested hostname with the system trust store. This avoids dependence on the local DNS cache during the test without disabling certificate validation. It does not use HTTP proxy environment settings or fall back to another network path.
 
@@ -62,3 +62,16 @@ The automated fixture uses real UDP/TCP/DoT with a locally generated trust root,
 | Windows/Linux/macOS command line | Use the separate diagnostic binary from the same authorized network. | Tests explicit endpoint transport independent of the OS DNS settings. Native configuration and physical device results are not established by cross-compilation alone. |
 
 Use an individual device's separate DoH code in the placeholder only on the device; never put the actual URL into issue reports, screenshots, example profiles or public documentation.
+
+
+## IPv6 compatibility scope
+
+This release intentionally uses a single public IPv4 listener and permits
+only explicit public IPv4 static grants and relay destinations. Ordinary
+direct DNS can return upstream IPv6 records, but selected synthetic relay
+answers do not advertise a new IPv6 endpoint. Do not configure an AAAA
+record for the service until an audited IPv6 listener, IPv6 public-destination
+and SSRF controls, firewall and lease behavior have been tested end to end.
+NAT64/DNS64, IPv6-only networks, CGNAT and application-specific transports
+must be tested separately. The cross-platform diagnostic tests explicit IPv4
+UDP/TCP/DoT/DoH; they do not establish native dual-stack support.

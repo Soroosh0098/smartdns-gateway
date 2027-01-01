@@ -32,3 +32,6 @@ ui/test-results/
 site/
 
 .ui-stage.*
+# Encrypted recovery material stays in operator-controlled storage.
+*.sdbackup
+*.recovery-key

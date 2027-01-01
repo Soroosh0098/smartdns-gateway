@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime/metrics"
 	"sort"
 	"time"
 )
@@ -48,6 +49,11 @@ type cacheStatus struct {
 }
 type adminStatus struct {
 	Version                   string        `json:"version"`
+	StartedAt                 time.Time     `json:"startedAt"`
+	SampledAt                 time.Time     `json:"sampledAt"`
+	HeapBytes                 uint64        `json:"heapBytes"`
+	RuntimeMemoryBytes        uint64        `json:"runtimeMemoryBytes"`
+	Goroutines                uint64        `json:"goroutines"`
 	Uptime                    int64         `json:"uptime"`
 	DeviceMode                bool          `json:"deviceMode"`
 	Devices                   []adminDevice `json:"devices"`
@@ -74,6 +80,22 @@ type adminStatus struct {
 
 func (s *service) adminStatus(now time.Time) adminStatus {
 	x := adminStatus{Version: version, Uptime: int64(now.Sub(s.started).Seconds()), Devices: []adminDevice{}, UpstreamCount: len(s.upstreams), Queries: s.queries.Load(), UpstreamAttempts: s.upstreamAttempts.Load(), UpstreamSuccesses: s.upstreamSuccesses.Load(), UpstreamFailures: s.upstreamFailures.Load()}
+	x.StartedAt = s.started.UTC()
+	x.SampledAt = now.UTC()
+	runtimeSamples := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}, {Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}, {Name: "/sched/goroutines:goroutines"}}
+	metrics.Read(runtimeSamples)
+	if runtimeSamples[0].Value.Kind() == metrics.KindUint64 {
+		x.HeapBytes = runtimeSamples[0].Value.Uint64()
+	}
+	if runtimeSamples[1].Value.Kind() == metrics.KindUint64 && runtimeSamples[2].Value.Kind() == metrics.KindUint64 {
+		total, released := runtimeSamples[1].Value.Uint64(), runtimeSamples[2].Value.Uint64()
+		if total >= released {
+			x.RuntimeMemoryBytes = total - released
+		}
+	}
+	if runtimeSamples[3].Value.Kind() == metrics.KindUint64 {
+		x.Goroutines = runtimeSamples[3].Value.Uint64()
+	}
 	x.HTTPRateLimited = s.httpRateLimited.Load()
 	x.ProbeRateLimited = s.probeRateLimited.Load()
 	x.ActivationRateLimited = s.activationRateLimited.Load()

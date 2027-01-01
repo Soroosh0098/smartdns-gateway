@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (0.10.0 development)
+## Unreleased (0.11.0 development)
+
+- Operations workspace: aggregate runtime estimates, sample rates and recovery instructions.
+- Authenticated encrypted managed-state backups with exclusive private key files, tamper detection and a fail-closed recovery candidate preserving latest access restrictions.
+- Exact predecessor release rehearsal, complete eight-archive release inventory and main-only signed build provenance verification.
+
+## 0.10.0 development
 
 - Focused administration workspace: overview, access, routing, gateway, diagnostics and audit. Search/filter/paginate rules with bulk editing collapsed by default.
 - Read-only gateway hostname compatibility preview and certificate metadata. Local DNS and certificate/key/chain preflight; explicit operator-managed custom certificate mode.

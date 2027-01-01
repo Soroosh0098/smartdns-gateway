@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 case "${1:-}" in --docker) docker_test=true;; --without-docker) docker_test=false;; *) echo "Use --docker or --without-docker" >&2; exit 2;; esac
 umask 077
 root=$(pwd)
-prior=a783aa9d2c4995b575b6a5542890c1c17b53f456 # verified v0.5 remote main; no network fetch here
+prior=e02158574f12324a08b965245f09e4a781af31bd # exact verified v0.10 deployed predecessor
 current=$(git rev-parse HEAD)
 test -z "$(git status --porcelain)"
 git cat-file -e "$prior^{commit}"
@@ -26,7 +26,7 @@ trap 'exit 1' HUP INT TERM
 git worktree add --detach "$tmp/previous" "$prior" >/dev/null
 # Build the trusted operator tool from this already reviewed source.
 go build -trimpath -o "$tmp/release-tool" ./cmd/smartdns-release
-(cd "$tmp/previous" && sh scripts/package.sh "$arch")
+(cd "$tmp/previous" && sh scripts/build-ui.sh && sh scripts/package.sh "$arch")
 # CI builds both current packages before this test. Rebuild native if missing.
 candidate="$root/bin/releases/smartdns-gateway-dev-linux-$arch.tar.gz"
 if [ ! -f "$candidate" ]; then sh scripts/package.sh "$arch"; fi

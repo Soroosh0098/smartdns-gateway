@@ -260,3 +260,51 @@ The resolver cannot execute shell commands or control Docker. To prepare:
 
 Do not mistake DNS resolution for authorization or ownership; do not make a
 candidate domain live based on a browser preview alone.
+
+## Authenticated encrypted recovery (0.11 preview)
+
+The new local-only commands preserve a validated managed-state snapshot using
+AES-256-GCM and a fresh random nonce per backup. The envelope is authenticated
+and bound to the configured gateway hostname. Use a new random private key,
+store it separately and test both key and archive recovery. No browser endpoint
+receives either file; no operation uploads or modifies the live configuration.
+
+```sh
+umask 077
+./bin/smartdns-gateway-linux recovery-keygen operator-private/managed.recovery-key
+./bin/smartdns-gateway-linux recovery-seal operator-private/managed.recovery-key managed/state.json operator-private/managed-001.sdbackup
+./bin/smartdns-gateway-linux recovery-verify operator-private/managed.recovery-key operator-private/managed-001.sdbackup
+# Example only: 42 must be at least the last-known live revision and backup revision.
+./bin/smartdns-gateway-linux recovery-prepare operator-private/managed.recovery-key operator-private/managed-001.sdbackup managed/state.json 42 managed/recovery-candidate.json
+```
+
+Unlike the earlier historical restore command, recovery-prepare restores
+**routing rules only** and deliberately retains the latest trustworthy state’s
+devices, credential hashes, disabled settings, static grants, and audit.
+An older backup never reintroduces its own historical device credentials.
+It writes a new offline candidate with a higher revision, clears historical
+policy snapshots and does not restore an old roaming checkpoint. If the
+latest trusted state is lost, explicitly supply `-` instead of its path: the
+candidate has zero devices and zero static grants. Create new device credentials
+before granting access. Never silently substitute an old state as the latest.
+Keep the writer stopped when taking the final trusted state for a restore.
+
+The key is a raw private 32-byte file created exclusively; the encrypted
+archive is bounded, authenticated, and also written exclusively as 0600.
+Wrong keys, hostname mismatches, tampering, oversized or non-private files,
+invalid revision floors and destinations that already exist are rejected.
+Do not place the key in Git, a webroot, a shared directory or a release package.
+
+This is **managed-state recovery, not bare-metal recovery**. Independently
+preserve the exact release, protected .env/configuration, Caddy data, custom
+certificates if used, and a recoverable administrator credential. Select an
+approved off-host destination; keep key material separately accessible even
+after host loss. Verify a recovered copy on an isolated host, reissue access
+as necessary, and use an explicitly approved maintenance window to activate
+it. A local encrypted archive alone does not establish off-host recoverability.
+
+The Operations section displays Go-runtime memory estimates and goroutine
+counts (not container RSS), and derives monotonic counter rates on two
+refreshes from the same resolver process. Process-lifetime error warnings are
+not current-outage claims. Sampled timestamps and aggregate counts contain no
+client addresses, hostnames queried or credentials.

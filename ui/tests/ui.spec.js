@@ -68,7 +68,7 @@ test('unobserved probe never shows connected',async({page,request})=>{
 test('admin device lifecycle, one-time codes, policy stale draft and logout',async({page,request})=>{
  const errors=detectErrors(page);
  await login(page);
- await expect(page.locator('#version')).toHaveText('0.10.0-dev');
+ await expect(page.locator('#version')).toHaveText('0.11.0-dev');
  const session=await page.context().cookies();
  const cookie=session.find(x=>x.name==='__Host-smartdns-admin');
  expect(cookie).toBeTruthy();expect(cookie.httpOnly).toBe(true);expect(cookie.secure).toBe(true);expect(cookie.sameSite).toBe('Strict');expect(cookie.value).not.toBe(admin);
@@ -231,4 +231,15 @@ test('focused sections, gateway preview, responsive navigation and preserved pol
  await page.locator('#nav-audit').click();await expect(page.locator('#auditEntries')).toBeVisible();await expect(page.locator('#policyForm')).toBeHidden();
  await page.reload();await expect(page.locator('#auditEntries')).toBeVisible();await expect(page.locator('#signin')).toHaveCount(0);
  expect(errors).toEqual([]);
+});
+
+test('operations separates runtime estimates and offline recovery without exposing credentials',async({page})=>{
+ await login(page);
+ await page.locator('#nav-operations').click();
+ await expect(page.getByText('Go runtime memory',{exact:true})).toBeVisible();
+ await expect(page.getByText('10 MiB',{exact:true})).toBeVisible();
+ await expect(page.getByText('Encrypted managed-state recovery',{exact:true})).toBeVisible();
+ await expect(page.getByText('Recovery never enables an old revoked credential.',{exact:false})).toBeVisible();
+ await expect(page.locator('#policyForm')).toBeHidden();
+ await page.locator('#nav-diagnostics').click();await expect(page.locator('#diagnostics-metrics')).toBeVisible();
 });
