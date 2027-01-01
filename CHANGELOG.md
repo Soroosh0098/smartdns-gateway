@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0-dev
+
+- Contextual bilingual setup checklist linked to actual gateway, client, diagnostics and recovery controls, distinguishing real connectivity and off-host validation from configured UI state.
+- Bounded durable operation audit with job-ID deduplication, safe structured outcomes, authenticated read access, explicit unavailable state, and no credentials or query history.
+- Modal-confirmed revocation of all administrator browser sessions without interrupting clients or changing the admin credential.
+- Specific validated gateway configuration errors, accurate IPv6 guidance and actual native IPv6 HTTPS/DNS/DoT/DoH loopback regression fixtures.
+
 ## 0.21.0-dev
 
 - Privacy-preserving DNS completion latency buckets, average and p95 upper bound, cache hit ratio, SERVFAIL/refused counts and upstream saturation indicators in live reliability.

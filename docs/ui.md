@@ -139,3 +139,13 @@ confirmation, individual archive deletion, cache clear, restart and validated
 ad-block refresh. A job marked queued or pending is not yet a verified
 success. Older/standalone installs without the control services show an
 explicit unavailable state rather than a fake successful action.
+
+The Overview setup checklist uses the actual certificate/controller status,
+configured unexpired clients and authenticated host-bundle inventory, with
+links to the actionable controls. A browser page opening is never counted
+as a genuine DNS probe, and a host bundle remaining on the server is never
+counted as independently recoverable. The checklist is initially collapsed
+for existing clients and expanded for fresh installations. English/Persian
+guidance and RTL layouts are retained. The audit tab has a separate
+structured operation history, and Operations provides a confirmed
+all-browser-session revoke action.

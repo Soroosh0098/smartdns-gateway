@@ -268,7 +268,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("smartdns-check", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	host := fs.String("host", "", "gateway's public TLS hostname")
-	ip := fs.String("ip", "", "gateway's explicit public IPv4 address")
+	ip := fs.String("ip", "", "gateway's explicit IPv4 or IPv6 address")
 	transports := fs.String("transports", "udp,tcp,dot", "comma-separated udp,tcp,dot,doh")
 	timeout := fs.Duration("timeout", 5*time.Second, "per request timeout (1s–20s)")
 	readDoH := fs.Bool("doh-code-stdin", false, "read separate DoH code from stdin (may renew/roam its lease)")

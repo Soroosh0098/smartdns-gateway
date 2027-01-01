@@ -37,6 +37,8 @@ func (s *service) dashboardAPI(w http.ResponseWriter, r *http.Request) {
 	backupDir := filepath.Join(s.dashboardJobs, "backup")
 	if r.Method == http.MethodGet {
 		switch r.URL.Path {
+		case "/api/admin/dashboard/audit":
+			s.dashboardAuditAPI(w)
 		case "/api/admin/dashboard/gateway":
 			jsonReply(w, 200, map[string]any{"settings": s.dashboard, "worker": dashboardQueue(gatewayDir)})
 		case "/api/admin/dashboard/backup":
@@ -77,7 +79,10 @@ func (s *service) dashboardAPI(w http.ResponseWriter, r *http.Request) {
 			s.cache.cost = 0
 			s.cache.mu.Unlock()
 		}
-		jsonReply(w, 200, map[string]any{"cleared": n})
+		m.mu.Lock()
+		audited := s.runtimeAudit("cache-clear", m.state.Revision)
+		m.mu.Unlock()
+		jsonReply(w, 200, map[string]any{"cleared": n, "auditRecorded": audited})
 		return
 	}
 	if r.URL.Path == "/api/admin/dashboard/adblock-refresh" {
@@ -284,7 +289,8 @@ func (s *service) dashboardRestore(w http.ResponseWriter, r *http.Request, backu
 	m.state = prepared.state
 	s.mu.Unlock()
 	s.domainMu.Unlock()
-	jsonReply(w, 200, map[string]any{"revision": m.state.Revision, "clientsRetained": len(m.state.Devices), "rules": m.state.ruleSet().count()})
+	audited := s.runtimeAudit("routing-restore", m.state.Revision)
+	jsonReply(w, 200, map[string]any{"revision": m.state.Revision, "clientsRetained": len(m.state.Devices), "rules": m.state.ruleSet().count(), "auditRecorded": audited})
 }
 func (s *service) dashboardRefreshAdblock(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -349,6 +355,9 @@ func (s *service) dashboardRefreshAdblock(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.adblock.Store(mountAdblock(cat, m.state.Adblock))
+	if !s.runtimeAudit("adblock-refresh", m.state.Revision) {
+		appLog.Print("adblock refresh completed; operation audit unavailable")
+	}
 	jsonReply(w, 200, s.adblockStatus())
 }
 

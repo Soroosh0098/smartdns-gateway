@@ -280,7 +280,7 @@ func (g gatewayController) apply(job dashboardJob) (result dashboardResult) {
 	candidate.Generation = cur.Generation + 1
 	candidate, e = normalizeDashboardGateway(candidate, g.anchor)
 	if e != nil {
-		return fail("Hostname, address, certificate mode or resolver settings are invalid. Keep the installation hostname and previous primary as non-overlapping aliases.")
+		return fail("Invalid gateway configuration: " + e.Error())
 	}
 	// Bound IP changes to actual addresses on this server; never configure an
 	// arbitrary external bind or modify host/provider networking.

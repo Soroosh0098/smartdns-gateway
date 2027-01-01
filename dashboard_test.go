@@ -145,3 +145,18 @@ func TestDashboardBackupVerifyRestorePreservesRevocation(t *testing.T) {
 		t.Fatal("path traversal accepted")
 	}
 }
+
+func TestDashboardIPv6ValidationExplainsInvalidInput(t *testing.T) {
+	s, _, _, _ := dashboardFixture(t)
+	v := *s.dashboard
+	v.AddressIPv6 = "2606:4700:4700::1111"
+	if _, e := normalizeDashboardGateway(v, s.installationHost); e != nil {
+		t.Fatal(e)
+	}
+	for _, bad := range []string{"[2606:4700:4700::1111]", "2606:4700:4700::1111/64", "fe80::1%eth0"} {
+		v.AddressIPv6 = bad
+		if _, e := normalizeDashboardGateway(v, s.installationHost); e == nil || !strings.Contains(e.Error(), "without brackets") {
+			t.Fatal("unclear IPv6 validation", e)
+		}
+	}
+}

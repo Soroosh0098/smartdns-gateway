@@ -29,3 +29,25 @@ Browser writes are disabled by default. The separate [managed mode](management.m
 - TCP DNS and DoT each bound accepted connections to 128, including sockets before the TLS handshake. The existing TLS relay limit is separate. Certificate reads are cached for 30 seconds; failed refreshes retry after two seconds, temporarily retaining a still-valid previous certificate, never an expired or hostname-mismatched certificate.
 - The admin dashboard exposes aggregate throttling counters only. A slow authenticated configuration request body does not hold the state mutation lock during parsing. Existing revision checking and atomic state persistence still apply.
 - No changes are made to OS firewall rules, Caddy logging defaults, TLS verification, or the default empty routing policy. This is a defensive improvement, not an independent security audit or an availability guarantee. Use host-level traffic protections where necessary.
+
+## Operational audit and session containment (0.22)
+
+Privileged controller actions now record bounded typed outcomes (job ID,
+action, configuration revision, completion time, success/failure). The runtime
+audit similarly records cache clearing, list refresh, routing restoration and
+administrator-session revocation. No request bodies, certificate keys,
+client addresses or DNS question names are retained. The API exposes only
+authenticated aggregate administrative events, not a browsing log. Each worker
+retains at most 200 events; the dashboard combines the 200 most recent.
+This is not a tamper-proof security audit, and host-level compromise can change
+local files. If an audit write fails after a controller action completed, its
+durable result prevents reexecution; pending stays visible until audit
+persistence can complete. Audit corruption is explicitly surfaced.
+
+Administrators may sign out all browser sessions using the confirmed action
+in Operations. It revokes current opaque sessions, clears the requesting
+browser cookie and requires reauthentication. It does not rotate the existing
+administrator bearer credential, revoke client access or cancel already
+authorized in-flight operations. If the administrator code may have been
+exposed, separate coordinated credential rotation remains necessary;
+do not infer that browser logout resolves stolen bearer credentials.

@@ -61,6 +61,8 @@ func (s *service) api(w http.ResponseWriter, r *http.Request) {
 		s.publicClientShare(w, r)
 	case r.URL.Path == "/api/admin/gateway" || r.URL.Path == "/api/admin/gateway/preview":
 		s.gatewaySettingsAPI(w, r)
+	case r.URL.Path == "/api/admin/session/revoke-all":
+		s.revokeAdminSessions(w, r)
 	case r.URL.Path == "/api/admin/session":
 		s.adminSessionAPI(w, r)
 	case r.URL.Path == "/api/admin/management/policy/preview" || r.URL.Path == "/api/admin/management/policy/history":

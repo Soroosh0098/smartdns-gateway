@@ -362,3 +362,17 @@ test('authenticated update discovery distinguishes metadata from verified rollou
  await expect(page.locator('#release-check')).toContainText('Newer version');
  await expect(page.locator('#release-check')).toContainText('Published release metadata is not artifact verification');
 });
+
+test('setup checklist links to actual controls and operation audit is bilingual',async({page,request})=>{
+ await request.post('/__fixture/dashboard');await login(page);
+ await page.getByRole('button',{name:'Show checklist',exact:true}).click();
+ await expect(page.locator('#setup-steps')).toContainText('Test on a real device');
+ await page.locator('#setup-steps').getByRole('button',{name:/gateway/i}).click();
+ await expect(page.locator('#gateway-edit')).toBeVisible();
+ await page.locator('#nav-audit').click();await expect(page.locator('#operation-audit')).toContainText('Create host bundle');
+ await page.getByRole('button',{name:'Change language'}).click();await expect(page.locator('html')).toHaveAttribute('dir','rtl');await expect(page.locator('#operation-audit')).toContainText('ساخت بسته سرور');
+});
+test('revoke all sessions requires modal confirmation and returns to login',async({page})=>{
+ await login(page);await page.locator('#nav-operations').click();await page.locator('#revoke-all-sessions').click();
+ await expect(page.locator('#session-revoke-modal')).toBeVisible();await page.locator('#session-revoke-confirm').click();await expect(page.locator('#signin')).toBeVisible();
+});

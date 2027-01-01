@@ -144,7 +144,11 @@ func processDashboardJob(dir string, fn func(dashboardJob) dashboardResult) {
 	}
 	var previous dashboardResult
 	if readDashboardJSON(filepath.Join(dir, "result.json"), &previous, dashboardMaxJob) == nil && previous.ID == job.ID {
-		_ = os.Remove(path)
+		// If result persistence succeeded before a process interruption, only
+		// finish the audit and queue acknowledgement, never rerun the action.
+		if recordDashboardAudit(dir, dashboardAuditEvent{ID: previous.ID, Action: previous.Action, Revision: job.Revision, At: previous.At, OK: previous.OK}) == nil {
+			_ = os.Remove(path)
+		}
 		return
 	}
 	result := fn(job)
@@ -152,7 +156,9 @@ func processDashboardJob(dir string, fn func(dashboardJob) dashboardResult) {
 	result.Action = job.Action
 	result.At = time.Now().UTC()
 	if privateJSON(filepath.Join(dir, "result.json"), result, false) == nil {
-		_ = os.Remove(path)
+		if recordDashboardAudit(dir, dashboardAuditEvent{ID: result.ID, Action: result.Action, Revision: job.Revision, At: result.At, OK: result.OK}) == nil {
+			_ = os.Remove(path)
+		}
 	}
 }
 
@@ -185,14 +191,20 @@ func normalizeDashboardGateway(v dashboardGateway, anchor string) (dashboardGate
 	v.Address = strings.TrimSpace(v.Address)
 	v.AddressIPv6 = strings.TrimSpace(v.AddressIPv6)
 	ip, e := netip.ParseAddr(v.Address)
-	if v.Generation == 0 || v.Generation > maxRevision || !validHostname(v.Hostname) || publicSuffix(v.Hostname) || e != nil || !ip.Is4() || !publicIP(ip) {
-		return v, errors.New("invalid gateway hostname or address")
+	if v.Generation == 0 || v.Generation > maxRevision {
+		return v, errors.New("invalid configuration generation; refresh before applying")
+	}
+	if !validHostname(v.Hostname) || publicSuffix(v.Hostname) {
+		return v, errors.New("invalid primary gateway hostname")
+	}
+	if e != nil || !ip.Is4() || !publicIP(ip) {
+		return v, errors.New("IPv4 must be an assigned public address without a port or subnet prefix")
 	}
 	v.Address = ip.String()
 	if v.AddressIPv6 != "" {
 		ip6, e := netip.ParseAddr(v.AddressIPv6)
 		if e != nil || !publicIPv6(ip6) {
-			return v, errors.New("invalid IPv6")
+			return v, errors.New("IPv6 must be an assigned global address without brackets, port, zone or subnet prefix")
 		}
 		v.AddressIPv6 = ip6.String()
 	}

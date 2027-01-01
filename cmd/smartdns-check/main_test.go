@@ -72,15 +72,25 @@ func (f *fixture) answer(q *dns.Msg) *dns.Msg {
 	}
 	return m
 }
-func setupFixture(t *testing.T) (*checker, *fixture) {
+func setupFixture(t *testing.T) (*checker, *fixture) { t.Helper(); return setupFixtureFamily(t, false) }
+func setupFixtureFamily(t *testing.T, ipv6 bool) (*checker, *fixture) {
 	t.Helper()
+	ip, network, packet := "127.0.0.1", "tcp4", "udp4"
+	if ipv6 {
+		ip, network, packet = "::1", "tcp6", "udp6"
+	}
 	const host = "dns.example.net"
 	cert, roots := certificate(t, host)
 	f := &fixture{probes: map[string]bool{}, mark: true}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/config":
-			_ = json.NewEncoder(w).Encode(map[string]any{"hostname": host, "address": "127.0.0.1"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"hostname": host, "address": "127.0.0.1", "addressIPv6": func() string {
+				if ipv6 {
+					return "::1"
+				}
+				return ""
+			}()})
 		case "/api/access":
 			f.mu.Lock()
 			v := !f.inactive
@@ -129,7 +139,16 @@ func setupFixture(t *testing.T) (*checker, *fixture) {
 			http.NotFound(w, r)
 		}
 	})
+	listener, e := net.Listen(network, net.JoinHostPort(ip, "0"))
+	if e != nil && ipv6 {
+		t.Skip("IPv6 loopback listener unavailable")
+	}
+	if e != nil {
+		t.Fatal(e)
+	}
 	hs := httptest.NewUnstartedServer(handler)
+	_ = hs.Listener.Close()
+	hs.Listener = listener
 	hs.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	hs.StartTLS()
 	t.Cleanup(hs.Close)
@@ -140,15 +159,15 @@ func setupFixture(t *testing.T) (*checker, *fixture) {
 		}
 		return p
 	}
-	udp, e := net.ListenPacket("udp", "127.0.0.1:0")
+	udp, e := net.ListenPacket(packet, net.JoinHostPort(ip, "0"))
 	if e != nil {
 		t.Fatal(e)
 	}
-	tcp, e := net.Listen("tcp", "127.0.0.1:0")
+	tcp, e := net.Listen(network, net.JoinHostPort(ip, "0"))
 	if e != nil {
 		t.Fatal(e)
 	}
-	dot, e := net.Listen("tcp", "127.0.0.1:0")
+	dot, e := net.Listen(network, net.JoinHostPort(ip, "0"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -168,7 +187,7 @@ func setupFixture(t *testing.T) (*checker, *fixture) {
 		}
 		t.Cleanup(func() { _ = s.Shutdown() })
 	}
-	c := newChecker(settings{host: host, ip: "127.0.0.1", udpPort: port(udp.LocalAddr()), tcpPort: port(tcp.Addr()), dotPort: port(dot.Addr()), httpsPort: port(hs.Listener.Addr()), timeout: time.Second, tlsConfig: &tls.Config{RootCAs: roots}})
+	c := newChecker(settings{host: host, ip: ip, udpPort: port(udp.LocalAddr()), tcpPort: port(tcp.Addr()), dotPort: port(dot.Addr()), httpsPort: port(hs.Listener.Addr()), timeout: time.Second, tlsConfig: &tls.Config{RootCAs: roots}})
 	return c, f
 }
 func TestChecksRealTransports(t *testing.T) {
@@ -256,5 +275,24 @@ func TestCLIRejectsInvalidArgumentsWithoutNetwork(t *testing.T) {
 		if rc := run(args, strings.NewReader("invalid secret"), &out, &err); rc != 2 || strings.Contains(err.String(), "invalid secret") {
 			t.Fatalf("unsafe or unexpected exit %d: %s", rc, err.String())
 		}
+	}
+}
+
+func TestIPv6RealTransports(t *testing.T) {
+	c, f := setupFixtureFamily(t, true)
+	active, e := c.verifyGateway()
+	if e != nil || active == nil || !*active {
+		t.Fatalf("IPv6 gateway identity: %v", e)
+	}
+	for _, mode := range []string{"udp", "tcp", "dot", "doh"} {
+		if result := c.check(mode, strings.Repeat("a", 64), active); result.Status != "pass" {
+			t.Fatalf("IPv6 %s: %+v", mode, result)
+		}
+	}
+	f.mu.Lock()
+	n := len(f.probes)
+	f.mu.Unlock()
+	if n != 4 {
+		t.Fatal("IPv6 unique probes missing")
 	}
 }

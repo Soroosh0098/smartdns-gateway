@@ -164,3 +164,33 @@ func (s *service) adminSessionAPI(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, adminCookie(code, false))
 	jsonReply(w, 200, map[string]bool{"ok": true})
 }
+
+func (s *service) revokeAdminSessions(w http.ResponseWriter, r *http.Request) {
+	if !s.adminAuthorized(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
+		http.Error(w, "JSON POST required", 405)
+		return
+	}
+	var req struct {
+		Confirm bool `json:"confirm"`
+	}
+	if decodeStrict(http.MaxBytesReader(w, r.Body, 1024), &req) != nil || !req.Confirm {
+		http.Error(w, "confirmation required", 400)
+		return
+	}
+	s.adminSessions.mu.Lock()
+	n := len(s.adminSessions.sessions)
+	clear(s.adminSessions.sessions)
+	s.adminSessions.mu.Unlock()
+	if s.dashboardReady() {
+		s.management.mu.Lock()
+		if !s.runtimeAudit("sessions-revoke", s.management.state.Revision) {
+			appLog.Print("sessions revoked; operation audit unavailable")
+		}
+		s.management.mu.Unlock()
+	}
+	http.SetCookie(w, adminCookie("", true))
+	jsonReply(w, 200, map[string]any{"revoked": n})
+}

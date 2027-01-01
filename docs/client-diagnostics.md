@@ -77,3 +77,12 @@ Do not publish AAAA records or aliases before verifying listener, firewall,
 certificate, authenticated DNS and unactivated negative controls. Physical
 mobile, NAT64/DNS64, CGNAT, IPv6-only application behavior, and unrelated
 upstream application access remain separate from loopback fixture results.
+
+For a configured global IPv6 resolver, pass its exact address (no brackets,
+CIDR prefix or port) via the same `-ip` argument. The diagnostic verifies
+HTTPS identity against `addressIPv6` and sends genuine DNS probes over the
+selected IPv6 endpoint. The 0.22 native test fixture uses actual IPv6
+loopback HTTPS, UDP DNS, TCP DNS, DoT and DoH; runners with no IPv6 loopback
+listener are explicitly skipped. A client with no IPv6 default route cannot
+reach a public IPv6 resolver simply by changing DNS settings; keep IPv4 DNS
+configured on IPv4-only networks.

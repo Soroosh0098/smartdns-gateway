@@ -21,7 +21,7 @@ import (
 	"github.com/miekg/dns"
 )
 
-const version = "0.21.0-dev"
+const version = "0.22.0-dev"
 
 var appLog = log.New(os.Stderr, "smartdns: ", log.LstdFlags)
 
