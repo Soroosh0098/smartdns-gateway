@@ -25,7 +25,7 @@ function WorkerStatus({worker,t,error,notice,id}){
   <span className={'device-status '+(worker?.online?'active':'')}>{worker?.online?t.ctrlOnline:t.ctrlOffline}</span>
   {worker?.pending&&<span className="badge" role="status">{t.ctrlPending}</span>}
   {error&&<p className="warn">{t.ctrlUnavailable}</p>}
-  {notice&&<p role="status">{t['ctrl_'+notice]}</p>}
+  {notice&&(notice!=='queued'||worker?.pending||!worker?.last)&&<p role="status">{t['ctrl_'+notice]}</p>}
   {worker?.last&&<div className={'inset '+(worker.last.ok?'':'warn')} id={id}><strong>{worker.last.ok?t.ctrlSuccess:t.ctrlFailure}</strong><p>{worker.last.message}</p><small>{new Date(worker.last.at).toLocaleString()}</small></div>}
  </div>;
 }
@@ -44,7 +44,7 @@ export function DashboardGatewayControl({managed,t,language,onUnauthorized}){
    if(!!cf!==!!kf||cf?.size>131072||kf?.size>65536){setError(t.ctrlCertPair);return;}
    if(cf){certificate=await cf.text();privateKey=await kf.text();}
    const v={...draft,hostname:draft.hostname.trim(),address:draft.address.trim(),addressIPv6:draft.addressIPv6.trim(),aliases:[...new Set(draft.aliases.split(/[,\n]/).map(s=>s.trim()).filter(Boolean))],upstreams:draft.upstreams.split(/[,\n]/).map(s=>s.trim()).filter(Boolean).join(','),leaseSeconds:Number(draft.leaseSeconds),cacheSize:Number(draft.cacheSize),cacheTtlSeconds:Number(draft.cacheTtlSeconds)};
-   if(!Number.isSafeInteger(v.leaseSeconds)||!Number.isSafeInteger(v.cacheSize)||!Number.isSafeInteger(v.cacheTtlSeconds)){setError(t.ctrlInvalid);return;}
+   if(!/^[a-z0-9.-]+$/.test(v.hostname)||!Number.isSafeInteger(v.leaseSeconds)||!Number.isSafeInteger(v.cacheSize)||!Number.isSafeInteger(v.cacheTtlSeconds)){setError(t.ctrlInvalid);return;}
    if(await w.submit({action:'apply-gateway',revision:managed.revision,gateway:v,...(certificate?{certificate,privateKey}:{})})){setTarget(v.hostname);setOpen(false);}
   }catch{setError(t.ctrlInvalid);}
   finally{if(cert.current)cert.current.value='';if(key.current)key.current.value='';}
@@ -115,7 +115,7 @@ export function DashboardOperations({managed,t,language,onUnauthorized,onRefresh
   <form onSubmit={confirm}>{archive&&<p className="wrap-long" dir="ltr">{archive.name}</p>}
    {modal==='backup-settings'&&settings&&<><label className="check-label"><input id="schedule-enabled" type="checkbox" checked={settings.enabled} onChange={e=>setSettings({...settings,enabled:e.target.checked})}/>{t.ctrlBackupEnabled}</label><label htmlFor="schedule-hours">{t.ctrlInterval}</label><input id="schedule-hours" type="number" min={1} max={168} value={settings.intervalHours} required onChange={e=>setSettings({...settings,intervalHours:e.target.value})}/><label htmlFor="schedule-retain">{t.ctrlRetain}</label><input id="schedule-retain" type="number" min={2} max={90} required value={settings.retain} onChange={e=>setSettings({...settings,retain:e.target.value})}/><p className="muted">{t.ctrlRetentionHelp}</p></>}
    {modal==='backup-upload'&&<><label htmlFor="archive-upload">{t.ctrlArchiveFile}</label><input id="archive-upload" type="file" accept=".sdbackup" ref={upload} required/><p className="muted">{t.ctrlUploadHelp}</p></>}
-   {feedback&&<p role="status" className="warn">{feedback}</p>}
+   {modal&&feedback&&<p role="status" className="warn">{feedback}</p>}
    <div className="actions modal-footer"><button type="button" className="button secondary" disabled={busy} onClick={()=>setModal(null)}>{t.close}</button><button id="ops-confirm" className={'button '+(modal==='backup-delete'?'danger-button':'')} disabled={busy||backup.busy||gateway.busy}>{t.apply}</button></div>
   </form>
  </Modal>

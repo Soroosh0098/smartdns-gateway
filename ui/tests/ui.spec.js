@@ -343,6 +343,6 @@ test('dashboard backup settings, manual backup and routing restore are actionabl
  await page.locator('#backup-settings').click();await page.locator('#schedule-hours').fill('12');await page.locator('#ops-confirm').click();await expect(page.locator('#operations-modal')).toBeHidden();
  await page.locator('#backup-now').click();await page.locator('#ops-confirm').click();await expect(page.locator('#backup-rows')).toContainText('#1');
  await page.locator('[data-backup-action=restore]').click();await page.locator('#ops-confirm').click();await expect(page.locator('#restore-candidate')).toBeVisible();
- await page.locator('#restore-apply').click();await page.locator('#ops-confirm').click();await expect(page.locator('#operations-modal')).toBeHidden();await expect(page.getByText('Routing restored successfully; current client credentials preserved.',{exact:false})).toBeVisible();
- await page.locator('#ops-cache-clear').click();await page.locator('#ops-confirm').click();await expect(page.getByText('Cache entries cleared: 3',{exact:false})).toBeVisible();
+ await page.locator('#restore-apply').click();await page.locator('#ops-confirm').click();await expect(page.locator('#operations-modal')).toBeHidden();await expect(page.locator('.toast').getByText('Routing restored successfully; current client credentials preserved.',{exact:true})).toBeVisible();
+ await page.locator('#ops-cache-clear').click();await page.locator('#ops-confirm').click();await expect(page.locator('.toast').getByText('Cache entries cleared: 3',{exact:true})).toBeVisible();
 });

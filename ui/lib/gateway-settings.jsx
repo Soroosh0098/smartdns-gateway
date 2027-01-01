@@ -27,7 +27,7 @@ export function GatewaySettings({t,language,managed,updated,onUnauthorized}) {
   }
   const visible=preview?.input===host.trim()&&preview?.revision===managed?.revision?preview:null;
   return <>
-    <section className="panel"><div className="section-heading"><h3>{t.gatewayCurrent}</h3><span className="badge">{info?.mode==='dashboard'?t.ctrlOnline:t.operatorManaged}</span></div>
+    <section className="panel"><div className="section-heading"><h3>{t.gatewayCurrent}</h3><span className="badge">{info?.mode==='dashboard'?t.ctrlManaged:t.operatorManaged}</span></div>
       {error?<p role="status" className="warn">{t.gatewayUnavailable}</p>:info?<dl className="settings-list"><div><dt>{t.gatewayHostname}</dt><dd dir="ltr">{info.hostname}</dd></div><div><dt>{t.gatewayAddress}</dt><dd dir="ltr">{info.address}</dd></div><div><dt>{t.aliasesLabel}</dt><dd dir="ltr">{info.aliases?.length?info.aliases.join(", "):t.noAliases}</dd></div><div><dt>{t.ipv6Address}</dt><dd dir="ltr">{info.addressIPv6||t.notEnabled}</dd></div><div><dt>{t.certificateMode}</dt><dd>{t['mode_'+info.certificateMode]||t.operatorManaged}</dd></div><div><dt>{t.certificateStatus}</dt><dd><span className={info.certificate.state==='valid'?'badge':'warn'}>{t['cert_'+info.certificate.state]||info.certificate.state}</span></dd></div>{info.certificate.issuer&&<div><dt>{t.certificateIssuer}</dt><dd>{info.certificate.issuer}</dd></div>}{info.certificate.expires&&<div><dt>{t.certificateExpires}</dt><dd>{new Date(info.certificate.expires).toLocaleString(language)}</dd></div>}</dl>:<p className="muted">{t.busy}</p>}
       <p className="muted">{t.certDetail}</p>
     </section>

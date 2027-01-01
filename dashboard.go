@@ -382,6 +382,7 @@ const dashboardCompose = `services:
     pids_limit: 64
     logging: {driver: json-file, options: {max-size: "2m", max-file: "2"}}
   backup-controller:
+    container_name: smartdns-gateway-backups
     image: smartdns-gateway:local
     command: ["dashboard-backup-worker"]
     network_mode: none
